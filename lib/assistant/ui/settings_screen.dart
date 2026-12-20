@@ -129,7 +129,7 @@ class _GeneralTab extends StatelessWidget {
         SwitchListTile(
           title: const Text('唤醒词'),
           subtitle: const Text(
-            '首页先显示时钟和相册。若系统有语音识别，会听唤醒词；没有识别器时时钟仍可用。唤醒后保持对话，不用按着说话。',
+            '首页先显示时钟和相册，再在独立进程里听唤醒词。唤醒后保持对话，不用按着说话。唤醒失败时时钟仍可用。',
           ),
           value: prefs.wakeEnabled,
           onChanged: (value) async {
@@ -141,9 +141,12 @@ class _GeneralTab extends StatelessWidget {
           controller: phrase,
           decoration: const InputDecoration(
             labelText: '唤醒短语',
-            helperText: '默认「小智」。用中文短词。',
+            helperText: '默认「小智」。用中文短词。改完回车即生效。',
           ),
           onSubmitted: (_) => onSave(),
+          onEditingComplete: () {
+            onSave();
+          },
         ),
         const SizedBox(height: 16),
         TextField(
@@ -419,7 +422,7 @@ class _XiaozhiTab extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          '小智走独立 WebSocket，不和 Dify / MiniMax / ChatGPT / 豆包 / Gemini 混在同一套 HTTP 配置里。本机用文字 listen/detect，不在启动路径上播放 Opus。',
+          '小智 WebSocket 是可选后端，不是本机唤醒引擎。不配也能用「通用」唤醒词 + 「AI模型」。文字走 listen/detect，不在启动路径上播放 Opus。',
           style: TextStyle(color: ClockColors.secondary),
         ),
         const SizedBox(height: 12),

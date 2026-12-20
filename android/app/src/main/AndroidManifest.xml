@@ -48,6 +48,11 @@
             android:taskAffinity=""
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"/>
+        <service
+            android:name=".WakeService"
+            android:exported="false"
+            android:process=":wake"
+            android:stopWithTask="true"/>
         <receiver
             android:name=".AlarmReceiver"
             android:exported="false"/>
@@ -70,6 +75,12 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
     </queries>
 </manifest>

@@ -28,14 +28,6 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // 16 KB ELF ALIGN on sherpa/onnxruntime SIGSEGVs the 8.1 4 KB linker.
-            excludes += listOf(
-                "**/libonnxruntime.so",
-                "**/libonnxruntime4j_jni.so",
-                "**/libsherpa-onnx-jni.so",
-                "**/libsherpa-onnx-c-api.so",
-                "**/libsherpa-onnx-cxx-api.so",
-            )
         }
     }
 
@@ -66,6 +58,6 @@ flutter {
 dependencies {
     // AppCompat theme required by FlutterFragmentActivity.
     implementation("androidx.appcompat:appcompat:1.6.1")
-    // Do not package sherpa-onnx.aar. Its 16 KB-aligned JNI SIGSEGVs on
-    // Android 8.1 (4 KB pages). Wake uses SpeechRecognizer only.
+    // JNI loads only in the isolated :wake process, after first frame.
+    implementation(files("libs/sherpa-onnx.aar"))
 }

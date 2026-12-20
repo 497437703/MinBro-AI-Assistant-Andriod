@@ -135,8 +135,7 @@ class AssistantState extends ChangeNotifier {
       lastError = '$error';
       notifyListeners();
     }
-    // Never load sherpa JNI. Defer system SpeechRecognizer so clock/album
-    // are already on screen if wake is missing on this panel.
+    // Clock/album first. Bind :wake (sherpa JNI) only after this delay.
     Future<void>.delayed(const Duration(seconds: 2), () async {
       try {
         await _maybeStartWake();
@@ -248,6 +247,7 @@ class AssistantState extends ChangeNotifier {
     statusLine = '在听…说完即可，不用按着';
     notifyListeners();
     await voice.stop();
+    await voice.speak('我在');
     await voice.startConversation();
   }
 
@@ -265,6 +265,7 @@ class AssistantState extends ChangeNotifier {
     mood = FaceMood.calm;
     statusLine = wakeReady ? '请说「${prefs.wakePhrase}」' : '请说唤醒词';
     notifyListeners();
+    await voice.stopSpeak();
     await voice.stop();
     await _maybeStartWake();
   }
@@ -343,7 +344,8 @@ class AssistantState extends ChangeNotifier {
       mood = FaceMood.speaking;
       statusLine = reply.length > 24 ? '${reply.substring(0, 24)}…' : reply;
       notifyListeners();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await voice.stop();
+      await voice.speak(reply);
       if (conversationOpen) {
         phase = TalkPhase.listening;
         mood = FaceMood.listening;
@@ -543,6 +545,7 @@ class AssistantState extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(voice.stopSpeak());
     unawaited(voice.stop());
     unawaited(_xiaozhi?.disconnect() ?? Future<void>.value());
     super.dispose();

@@ -92,6 +92,7 @@ void main() {
     expect(find.text('AI模型'), findsWidgets);
     expect(find.text('小智'), findsWidgets);
     expect(find.text('物联'), findsWidgets);
+    expect(find.text('唤醒短语'), findsOneWidget);
     expect(find.text('网盘路径'), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-baidu-path')), findsOneWidget);
     await tester.tap(find.text('物联'));

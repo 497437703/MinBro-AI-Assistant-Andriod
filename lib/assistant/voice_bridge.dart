@@ -57,6 +57,22 @@ class VoiceBridge {
     }
   }
 
+  Future<void> speak(String text) async {
+    try {
+      await _channel.invokeMethod<void>('speak', {'text': text});
+    } catch (_) {
+      // No TTS on this panel. Clock stays up.
+    }
+  }
+
+  Future<void> stopSpeak() async {
+    try {
+      await _channel.invokeMethod<void>('stopSpeak');
+    } catch (_) {
+      // ignore
+    }
+  }
+
   Future<void> stop() async {
     try {
       await _channel.invokeMethod<void>('stop');

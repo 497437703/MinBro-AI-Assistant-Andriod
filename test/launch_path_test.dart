@@ -13,14 +13,11 @@ void main() {
     expect(gradle, contains('useLegacyPackaging = true'));
     expect(gradle, contains('isShrinkResources = false'));
     expect(gradle, isNot(contains('x86_64')));
-    expect(gradle, isNot(contains('implementation(files("libs/sherpa-onnx.aar"))')));
-    expect(gradle, contains('libonnxruntime.so'));
+    expect(gradle, contains('implementation(files("libs/sherpa-onnx.aar"))'));
     expect(gradle, contains('androidx.appcompat:appcompat'));
-    expect(File('android/app/libs/sherpa-onnx.aar').existsSync(), isFalse);
-    expect(
-      Directory('android/app/src/main/assets/sherpa').existsSync(),
-      isFalse,
-    );
+    expect(gradle, isNot(contains('**/libonnxruntime.so')));
+    expect(File('android/app/libs/sherpa-onnx.aar').existsSync(), isTrue);
+    expect(File('android/app/src/main/assets/sherpa/kws/encoder.onnx').existsSync(), isTrue);
 
     final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
     expect(manifest, contains('io.flutter.embedding.android.EnableImpeller'));
@@ -31,6 +28,9 @@ void main() {
     expect(manifest, contains('.AlarmReceiver'));
     expect(manifest, contains('BOOT_COMPLETED'));
     expect(manifest, contains('enableOnBackInvokedCallback'));
+    expect(manifest, contains('android:process=":wake"'));
+    expect(manifest, contains('.WakeService'));
+    expect(manifest, contains('TTS_SERVICE'));
     expect(manifest, isNot(contains('SCHEDULE_EXACT_ALARM')));
 
     final styles = File('android/app/src/main/res/values/styles.xml').readAsStringSync();
@@ -95,8 +95,23 @@ void main() {
   test('wake word starts only after first frame', () {
     expect(
       File('android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt').existsSync(),
-      isFalse,
+      isTrue,
     );
+    final sherpa =
+        File('android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt').readAsStringSync();
+    expect(sherpa, contains('loadLibrary'));
+    expect(sherpa, contains('KeywordSpotter'));
+    final wakeService =
+        File('android/app/src/main/kotlin/cn/wumin/clock/WakeService.kt').readAsStringSync();
+    expect(wakeService, contains('SherpaVoice'));
+    final ipc = File('android/app/src/main/kotlin/cn/wumin/clock/WakeIpc.kt').readAsStringSync();
+    expect(ipc, contains('cn.wumin.clock.WakeService'));
+    expect(ipc, isNot(contains('KeywordSpotter')));
+    expect(ipc, isNot(contains('loadLibrary')));
+    final tts = File('android/app/src/main/kotlin/cn/wumin/clock/ClockTts.kt').readAsStringSync();
+    expect(tts, contains('TextToSpeech'));
+    expect(tts, contains('STREAM_MUSIC'));
+    expect(tts, isNot(contains('OnBackInvokedCallback')));
     final tab = File('lib/assistant/ui/assistant_tab.dart').readAsStringSync();
     expect(tab, contains('addPostFrameCallback'));
     expect(tab, contains('bootstrapAfterFirstFrame'));
@@ -121,19 +136,26 @@ void main() {
     expect(state, contains('startConversation'));
     expect(state, contains('bootstrapAfterFirstFrame'));
     expect(state, contains('Duration(seconds: 2)'));
+    expect(state, contains('voice.speak'));
+    expect(state, contains("voice.speak('我在')"));
     expect(state, isNot(contains('SherpaVoice')));
+    expect(state, isNot(contains('beginHoldTalk')));
 
     final kotlin = File(
       'android/app/src/main/kotlin/cn/wumin/clock/VoiceBridge.kt',
     ).readAsStringSync();
     expect(kotlin, contains('startWake'));
     expect(kotlin, contains('SpeechRecognizer'));
+    expect(kotlin, contains('WakeIpc'));
+    expect(kotlin, contains('ClockTts'));
+    expect(kotlin, contains('setClassName'));
     expect(kotlin, isNot(contains('SherpaVoice')));
     expect(kotlin, isNot(contains('KeywordSpotter')));
     expect(kotlin, isNot(contains('loadLibrary')));
     expect(kotlin, isNot(contains('onnxruntime')));
     expect(kotlin, isNot(contains('FlutterActivity')));
     expect(kotlin, isNot(contains('OnBackInvokedCallback')));
+    expect(kotlin, isNot(contains('WakeService::class')));
   });
 
   test('native ring uses MediaPlayer, STREAM_MUSIC and setAlarmClock', () {
