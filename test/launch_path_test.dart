@@ -13,6 +13,14 @@ void main() {
     expect(gradle, contains('useLegacyPackaging = true'));
     expect(gradle, contains('isShrinkResources = false'));
     expect(gradle, isNot(contains('x86_64')));
+    expect(gradle, isNot(contains('implementation(files("libs/sherpa-onnx.aar"))')));
+    expect(gradle, contains('libonnxruntime.so'));
+    expect(gradle, contains('androidx.appcompat:appcompat'));
+    expect(File('android/app/libs/sherpa-onnx.aar').existsSync(), isFalse);
+    expect(
+      Directory('android/app/src/main/assets/sherpa').existsSync(),
+      isFalse,
+    );
 
     final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
     expect(manifest, contains('io.flutter.embedding.android.EnableImpeller'));
@@ -22,7 +30,20 @@ void main() {
     expect(manifest, contains('sensorLandscape'));
     expect(manifest, contains('.AlarmReceiver'));
     expect(manifest, contains('BOOT_COMPLETED'));
+    expect(manifest, contains('enableOnBackInvokedCallback'));
     expect(manifest, isNot(contains('SCHEDULE_EXACT_ALARM')));
+
+    final styles = File('android/app/src/main/res/values/styles.xml').readAsStringSync();
+    expect(styles, contains('Theme.AppCompat.NoActionBar'));
+
+    final mainActivity =
+        File('android/app/src/main/kotlin/cn/wumin/clock/MainActivity.kt').readAsStringSync();
+    expect(mainActivity, contains('class MainActivity : FlutterFragmentActivity'));
+    expect(mainActivity, isNot(contains('import io.flutter.embedding.android.FlutterActivity')));
+    final ringActivity =
+        File('android/app/src/main/kotlin/cn/wumin/clock/RingActivity.kt').readAsStringSync();
+    expect(ringActivity, contains('class RingActivity : FlutterFragmentActivity'));
+    expect(ringActivity, isNot(contains('import io.flutter.embedding.android.FlutterActivity')));
 
     final pubspec = File('pubspec.yaml').readAsStringSync();
     expect(pubspec, isNot(contains('sherpa')));
@@ -72,6 +93,10 @@ void main() {
   });
 
   test('wake word starts only after first frame', () {
+    expect(
+      File('android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt').existsSync(),
+      isFalse,
+    );
     final tab = File('lib/assistant/ui/assistant_tab.dart').readAsStringSync();
     expect(tab, contains('addPostFrameCallback'));
     expect(tab, contains('bootstrapAfterFirstFrame'));
@@ -95,20 +120,20 @@ void main() {
     expect(state, contains('startWake'));
     expect(state, contains('startConversation'));
     expect(state, contains('bootstrapAfterFirstFrame'));
+    expect(state, contains('Duration(seconds: 2)'));
+    expect(state, isNot(contains('SherpaVoice')));
 
     final kotlin = File(
       'android/app/src/main/kotlin/cn/wumin/clock/VoiceBridge.kt',
     ).readAsStringSync();
     expect(kotlin, contains('startWake'));
-    expect(kotlin, contains('SherpaVoice'));
-
-    final sherpa = File(
-      'android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt',
-    ).readAsStringSync();
-    expect(sherpa, contains('KeywordSpotter'));
-    expect(sherpa, contains('ensureKws'));
-    expect(sherpa, contains('ensureAsr'));
-    expect(sherpa, contains('never from Application'));
+    expect(kotlin, contains('SpeechRecognizer'));
+    expect(kotlin, isNot(contains('SherpaVoice')));
+    expect(kotlin, isNot(contains('KeywordSpotter')));
+    expect(kotlin, isNot(contains('loadLibrary')));
+    expect(kotlin, isNot(contains('onnxruntime')));
+    expect(kotlin, isNot(contains('FlutterActivity')));
+    expect(kotlin, isNot(contains('OnBackInvokedCallback')));
   });
 
   test('native ring uses MediaPlayer, STREAM_MUSIC and setAlarmClock', () {

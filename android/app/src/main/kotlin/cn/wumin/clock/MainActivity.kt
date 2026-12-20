@@ -1,10 +1,12 @@
 package cn.wumin.clock
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+/// Hosts Flutter without FlutterActivity so API 27 class verification
+/// does not load predictive-back types missing on Android 8.1.
+class MainActivity : FlutterFragmentActivity() {
     private var voice: VoiceBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

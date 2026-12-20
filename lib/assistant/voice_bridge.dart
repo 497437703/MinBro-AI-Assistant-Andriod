@@ -44,15 +44,15 @@ class VoiceBridge {
         'phrase': phrase,
         'encoded': encoded,
       });
-    } on MissingPluginException {
-      // Widget tests / desktop.
+    } catch (_) {
+      // Missing plugin, or this panel has no recognizer. Clock stays up.
     }
   }
 
   Future<void> startConversation() async {
     try {
       await _channel.invokeMethod<void>('startConversation');
-    } on MissingPluginException {
+    } catch (_) {
       // ignore
     }
   }
@@ -60,7 +60,7 @@ class VoiceBridge {
   Future<void> stop() async {
     try {
       await _channel.invokeMethod<void>('stop');
-    } on MissingPluginException {
+    } catch (_) {
       // ignore
     }
   }

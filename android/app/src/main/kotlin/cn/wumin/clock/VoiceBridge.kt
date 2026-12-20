@@ -9,18 +9,19 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.app.Activity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Wake and hands-free conversation after Dart asks. SpeechRecognizer if the
- * panel has it; otherwise bundled sherpa-onnx (loaded on first startWake).
+ * Wake and hands-free conversation via the system [SpeechRecognizer] only.
+ * Bundled sherpa-onnx JNI is not loaded here: those .so files are 16 KB
+ * ELF-aligned and SIGSEGV on this Android 8.1 4 KB-page panel.
  */
 class VoiceBridge(
-    private val activity: FlutterActivity,
+    private val activity: Activity,
     private val channel: MethodChannel,
 ) : RecognitionListener {
     companion object {
@@ -32,19 +33,15 @@ class VoiceBridge(
     private var recognizer: SpeechRecognizer? = null
     private var mode = Mode.IDLE
     private var phrase = "小智"
-    private var encoded = "x iǎo zh ì @小智"
     private var restart = false
-    private var engine = Engine.NONE
 
     private enum class Mode { IDLE, WAKE, CONVERSE }
-    private enum class Engine { NONE, SPEECH, SHERPA }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "isAvailable" -> result.success(true)
+            "isAvailable" -> result.success(speechAvailable())
             "startWake" -> {
                 phrase = call.argument<String>("phrase") ?: "小智"
-                encoded = call.argument<String>("encoded") ?: encoded
                 ensureMicThen { start(Mode.WAKE) }
                 result.success(null)
             }
@@ -61,6 +58,14 @@ class VoiceBridge(
                 result.success(null)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun speechAvailable(): Boolean {
+        return try {
+            SpeechRecognizer.isRecognitionAvailable(activity)
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -83,65 +88,24 @@ class VoiceBridge(
 
     private fun start(next: Mode) {
         main.post {
-            stopRecognizer()
-            SherpaVoice.stop()
-            mode = next
-            restart = next != Mode.IDLE
-            Thread({
-                val ready = try {
-                    if (next == Mode.WAKE) {
-                        SherpaVoice.available(activity)
-                    } else {
-                        SherpaVoice.availableAsr(activity)
-                    }
-                } catch (_: Throwable) {
-                    false
+            try {
+                stopRecognizer()
+                mode = next
+                restart = next != Mode.IDLE
+                if (!speechAvailable()) {
+                    channel.invokeMethod("onStatus", "本机没有语音识别，时钟仍可用")
+                    return@post
                 }
-                main.post {
-                    if (!restart || mode != next) return@post
-                    if (ready) {
-                        engine = Engine.SHERPA
-                        startSherpa(next)
-                        return@post
-                    }
-                    if (SpeechRecognizer.isRecognitionAvailable(activity)) {
-                        engine = Engine.SPEECH
-                        if (recognizer == null) {
-                            recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
-                            recognizer?.setRecognitionListener(this)
-                        }
-                        listen()
-                        return@post
-                    }
-                    engine = Engine.NONE
-                    channel.invokeMethod("onStatus", "这台系统没有语音识别，请点按输入文字")
+                if (recognizer == null) {
+                    recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
+                    recognizer?.setRecognitionListener(this)
                 }
-            }, "clock-voice-start").apply { isDaemon = true }.start()
-        }
-    }
-
-    private fun startSherpa(next: Mode) {
-        val ok = if (next == Mode.WAKE) {
-            SherpaVoice.startWake(
-                activity,
-                encoded,
-                onWake = { channel.invokeMethod("onWake", null) },
-                onStatus = { channel.invokeMethod("onStatus", it) },
-            )
-        } else {
-            SherpaVoice.startConversation(
-                activity,
-                onSpeech = { text, isFinal ->
-                    channel.invokeMethod(
-                        "onSpeech",
-                        mapOf("text" to text, "final" to isFinal),
-                    )
-                },
-                onStatus = { channel.invokeMethod("onStatus", it) },
-            )
-        }
-        if (!ok) {
-            channel.invokeMethod("onStatus", "本机唤醒未能启动，请点按输入")
+                listen()
+            } catch (error: Throwable) {
+                restart = false
+                mode = Mode.IDLE
+                channel.invokeMethod("onStatus", "语音未能启动，时钟仍可用")
+            }
         }
     }
 
@@ -156,15 +120,13 @@ class VoiceBridge(
         try {
             rec.startListening(intent)
         } catch (error: Exception) {
-            channel.invokeMethod("onStatus", "无法开始听写：${error.message}")
+            channel.invokeMethod("onStatus", "无法开始听写，时钟仍可用")
         }
     }
 
     fun stop() {
         restart = false
         mode = Mode.IDLE
-        engine = Engine.NONE
-        SherpaVoice.stop()
         stopRecognizer()
     }
 
@@ -180,9 +142,11 @@ class VoiceBridge(
 
     fun dispose() {
         stop()
-        SherpaVoice.release()
         main.post {
-            recognizer?.destroy()
+            try {
+                recognizer?.destroy()
+            } catch (_: Exception) {
+            }
             recognizer = null
         }
     }
@@ -195,14 +159,14 @@ class VoiceBridge(
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
     override fun onError(error: Int) {
-        if (restart && mode != Mode.IDLE && engine == Engine.SPEECH) {
+        if (restart && mode != Mode.IDLE) {
             main.postDelayed({ if (mode != Mode.IDLE) listen() }, 600)
         }
     }
 
     override fun onResults(results: Bundle?) {
         handleResults(results, isFinal = true)
-        if (restart && mode != Mode.IDLE && engine == Engine.SPEECH) {
+        if (restart && mode != Mode.IDLE) {
             main.postDelayed({ if (mode != Mode.IDLE) listen() }, 250)
         }
     }

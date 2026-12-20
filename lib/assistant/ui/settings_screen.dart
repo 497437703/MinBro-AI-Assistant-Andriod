@@ -129,7 +129,7 @@ class _GeneralTab extends StatelessWidget {
         SwitchListTile(
           title: const Text('唤醒词'),
           subtitle: const Text(
-            '首帧之后才开始听唤醒词。本机没有系统识别器时，使用打包的 sherpa-onnx。唤醒后保持对话，不必再说唤醒词，也不用按着说话。',
+            '首页先显示时钟和相册。若系统有语音识别，会听唤醒词；没有识别器时时钟仍可用。唤醒后保持对话，不用按着说话。',
           ),
           value: prefs.wakeEnabled,
           onChanged: (value) async {

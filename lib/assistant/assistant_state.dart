@@ -135,13 +135,17 @@ class AssistantState extends ChangeNotifier {
       lastError = '$error';
       notifyListeners();
     }
-    try {
-      await _maybeStartWake();
-    } catch (_) {
-      wakeReady = false;
-      statusLine = '唤醒未能启动，请点麦克风说话';
-      notifyListeners();
-    }
+    // Never load sherpa JNI. Defer system SpeechRecognizer so clock/album
+    // are already on screen if wake is missing on this panel.
+    Future<void>.delayed(const Duration(seconds: 2), () async {
+      try {
+        await _maybeStartWake();
+      } catch (_) {
+        wakeReady = false;
+        statusLine = '语音未启动，时钟仍可用';
+        notifyListeners();
+      }
+    });
   }
 
   Future<void> refreshSidePanels() async {
@@ -218,6 +222,13 @@ class AssistantState extends ChangeNotifier {
     if (!prefs.wakeEnabled) {
       await voice.stop();
       wakeReady = false;
+      return;
+    }
+    final available = await voice.isAvailable();
+    if (!available) {
+      wakeReady = false;
+      statusLine = '本机没有语音识别，时钟仍可用';
+      notifyListeners();
       return;
     }
     await voice.startWake(
