@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
+import java.util.Locale
 
 object AlarmScheduler {
     const val CHANNEL_ID = "clock_ring"
@@ -23,19 +24,22 @@ object AlarmScheduler {
     fun localTimezoneDisplayName(): String =
         java.util.TimeZone.getDefault().getDisplayName(false, java.util.TimeZone.LONG)
 
-    /** Civil wall clock from [java.util.TimeZone.getDefault], same source as alarms. */
-    fun wallClock(): Map<String, Int> {
+    /**
+     * Device civil wall clock as ISO-local text. A String survives Flutter's
+     * StandardMessageCodec on API 27; Map/int payloads were dropped so Dart
+     * fell back to Unix epoch and showed 1月1日 08:xx.
+     */
+    fun wallClock(): String {
         val cal = Calendar.getInstance()
-        val javaDow = cal.get(Calendar.DAY_OF_WEEK)
-        val dartWeekday = if (javaDow == Calendar.SUNDAY) 7 else javaDow - 1
-        return mapOf(
-            "year" to cal.get(Calendar.YEAR),
-            "month" to cal.get(Calendar.MONTH) + 1,
-            "day" to cal.get(Calendar.DAY_OF_MONTH),
-            "hour" to cal.get(Calendar.HOUR_OF_DAY),
-            "minute" to cal.get(Calendar.MINUTE),
-            "second" to cal.get(Calendar.SECOND),
-            "weekday" to dartWeekday,
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02dT%02d:%02d:%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            cal.get(Calendar.SECOND),
         )
     }
 

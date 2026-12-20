@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/album.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Large circular auto-scrolling photo frame for the assistant home.
+/// Compact circular auto-scrolling photo frame for the assistant home.
 class CircularAlbum extends StatefulWidget {
   const CircularAlbum({
     super.key,
@@ -94,15 +94,18 @@ class _CircularAlbumState extends State<CircularAlbum> {
         gaplessPlayback: true,
       );
     }
+    final side = widget.size.round().clamp(64, 512);
     return Image.asset(
       photo.asset ?? kDefaultAlbumAsset,
       fit: BoxFit.cover,
       width: widget.size,
       height: widget.size,
+      cacheWidth: side,
+      cacheHeight: side,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => const ColoredBox(
         color: ClockColors.surface,
-        child: Icon(Icons.photo, color: ClockColors.orange, size: 72),
+        child: Icon(Icons.photo, color: ClockColors.orange, size: 40),
       ),
     );
   }

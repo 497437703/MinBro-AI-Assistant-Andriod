@@ -9,7 +9,7 @@ import 'package:tablet_clock/assistant/ui/settings_screen.dart';
 import 'package:tablet_clock/native/alarm_bridge.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Landscape kiosk home: large circular photo album, live device clock,
+/// Landscape kiosk home: compact circular photo album, live device clock,
 /// weather city, one input row. Settings is a small gear at the bottom-right.
 /// 家教 and 物联 are not here.
 class AssistantTab extends StatefulWidget {
@@ -33,18 +33,24 @@ class AssistantTab extends StatefulWidget {
 class _AssistantTabState extends State<AssistantTab> {
   Timer? _tick;
   final _input = TextEditingController();
+  final _civil = CivilClock();
   DateTime _now = DateTime.now();
 
   @override
   void initState() {
     super.initState();
     widget.assistant.addListener(_onChange);
-    _now = _dartNow();
+    _civil.accept(_dartNow());
+    _now = _civil.now();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_civil.hasAnchor) {
+        setState(() => _now = _civil.now());
+      }
       unawaited(_syncNow());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.assistant.bootstrapAfterFirstFrame();
+      unawaited(widget.assistant.bootstrapAfterFirstFrame());
       unawaited(_syncNow());
     });
   }
@@ -57,17 +63,31 @@ class _AssistantTabState extends State<AssistantTab> {
     super.dispose();
   }
 
+  DateTime _displayNow() => widget.now?.call() ?? _now;
+
   DateTime _dartNow() => widget.now?.call() ?? DateTime.now();
 
   Future<void> _syncNow() async {
-    final dart = _dartNow();
-    DateTime? native;
-    if (widget.now == null) {
-      native = await widget.bridge?.wallClock();
+    if (widget.now != null) {
+      if (!mounted) return;
+      setState(() => _now = widget.now!());
+      return;
     }
-    final next = resolveDeviceLocal(dartNow: dart, nativeNow: native);
+    DateTime? native;
+    try {
+      native = await widget.bridge?.wallClock();
+    } catch (_) {
+      native = null;
+    }
+    _civil.accept(native);
+    if (!_civil.hasAnchor) {
+      _civil.accept(_dartNow());
+    }
+    if (!_civil.hasAnchor) {
+      _civil.accept(widget.assistant.weatherNow?.wallTime);
+    }
     if (!mounted) return;
-    setState(() => _now = next);
+    setState(() => _now = _civil.now());
   }
 
   void _onChange() {
@@ -152,8 +172,7 @@ class _AssistantTabState extends State<AssistantTab> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, box) {
-                    final album = (box.maxHeight * 0.94)
-                        .clamp(200.0, box.maxWidth * 0.52);
+                    final album = (box.maxHeight * 0.34).clamp(112.0, 156.0);
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -173,10 +192,10 @@ class _AssistantTabState extends State<AssistantTab> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    formatCivilTime(_now),
+                                    formatCivilTime(_displayNow()),
                                     key: const ValueKey('assistant-time'),
                                     style: const TextStyle(
-                                      fontSize: 92,
+                                      fontSize: 108,
                                       height: 0.95,
                                       fontWeight: FontWeight.w300,
                                       letterSpacing: -3,
@@ -184,7 +203,7 @@ class _AssistantTabState extends State<AssistantTab> {
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    formatCivilDate(_now),
+                                    formatCivilDate(_displayNow()),
                                     key: const ValueKey('assistant-date'),
                                     style: const TextStyle(
                                       color: ClockColors.secondary,

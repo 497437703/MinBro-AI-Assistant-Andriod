@@ -39,6 +39,10 @@ void main() {
     final album = File('lib/assistant/album.dart').readAsStringSync();
     expect(album, contains("'/照片/全家福'"));
     expect(album, contains('assets/album/family.jpg'));
+
+    final civil = File('lib/assistant/civil_time.dart').readAsStringSync();
+    expect(civil, contains('时间同步中'));
+    expect(civil, contains('isPlausibleCivil'));
   });
 
   test('main() does not init audio or mic before runApp', () {
@@ -64,6 +68,7 @@ void main() {
     expect(tab, contains('addPostFrameCallback'));
     expect(tab, contains('bootstrapAfterFirstFrame'));
     expect(tab, contains('CircularAlbum'));
+    expect(tab, contains('clamp(112.0, 156.0)'));
     expect(tab, isNot(contains('CharacterFace')));
     expect(tab, isNot(contains('onLongPressStart')));
     expect(tab, isNot(contains('beginHoldTalk')));
@@ -83,6 +88,8 @@ void main() {
       'android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt',
     ).readAsStringSync();
     expect(sherpa, contains('KeywordSpotter'));
+    expect(sherpa, contains('ensureKws'));
+    expect(sherpa, contains('ensureAsr'));
     expect(sherpa, contains('never from Application'));
   });
 
@@ -92,6 +99,8 @@ void main() {
     ).readAsStringSync();
     expect(scheduler, contains('setAlarmClock'));
     expect(scheduler, contains('TimeZone.getDefault()'));
+    expect(scheduler, contains('Calendar.getInstance()'));
+    expect(scheduler, contains('%04d-%02d-%02dT%02d:%02d:%02d'));
     expect(scheduler, isNot(contains('Asia/Shanghai')));
 
     final player = File(

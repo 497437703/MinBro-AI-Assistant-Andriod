@@ -53,7 +53,7 @@ class _WorldClockTabState extends State<WorldClockTab> {
 
   @override
   Widget build(BuildContext context) {
-    final now = widget.state.deviceZone.now();
+    final now = widget.state.clockNow;
     final zone = widget.state.deviceZone;
     final localLabel = zone.displayName.isEmpty ? '本机' : zone.displayName;
     return Padding(

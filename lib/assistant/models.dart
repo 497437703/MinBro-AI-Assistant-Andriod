@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:tablet_clock/assistant/civil_time.dart';
+
 /// First-class assistant types for 时钟. Written for this product; not a
 /// Xiaozhi source import.
 
@@ -409,6 +411,7 @@ class WeatherNow {
     required this.temperatureC,
     required this.weatherCode,
     required this.fetchedAt,
+    this.wallTime,
   });
 
   final String query;
@@ -416,6 +419,7 @@ class WeatherNow {
   final int temperatureC;
   final int weatherCode;
   final DateTime fetchedAt;
+  final DateTime? wallTime;
 
   String get summary => weatherLabel(weatherCode);
 
@@ -425,6 +429,7 @@ class WeatherNow {
         'temperatureC': temperatureC,
         'weatherCode': weatherCode,
         'fetchedAt': fetchedAt.toIso8601String(),
+        if (wallTime != null) 'wallTime': wallTime!.toIso8601String(),
       };
 
   static WeatherNow? tryParse(String raw) {
@@ -439,6 +444,7 @@ class WeatherNow {
         temperatureC: (json['temperatureC'] as num).toInt(),
         weatherCode: (json['weatherCode'] as num).toInt(),
         fetchedAt: DateTime.parse(json['fetchedAt'] as String),
+        wallTime: parseIsoCivil(json['wallTime'] as String?),
       );
     } catch (_) {
       return null;

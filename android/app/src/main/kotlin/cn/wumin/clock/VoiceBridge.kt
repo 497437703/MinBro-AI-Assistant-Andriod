@@ -87,27 +87,36 @@ class VoiceBridge(
             SherpaVoice.stop()
             mode = next
             restart = next != Mode.IDLE
-            val sherpaOk = try {
-                SherpaVoice.available(activity)
-            } catch (_: Throwable) {
-                false
-            }
-            if (sherpaOk) {
-                engine = Engine.SHERPA
-                startSherpa(next)
-                return@post
-            }
-            if (SpeechRecognizer.isRecognitionAvailable(activity)) {
-                engine = Engine.SPEECH
-                if (recognizer == null) {
-                    recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
-                    recognizer?.setRecognitionListener(this)
+            Thread({
+                val ready = try {
+                    if (next == Mode.WAKE) {
+                        SherpaVoice.available(activity)
+                    } else {
+                        SherpaVoice.availableAsr(activity)
+                    }
+                } catch (_: Throwable) {
+                    false
                 }
-                listen()
-                return@post
-            }
-            engine = Engine.NONE
-            channel.invokeMethod("onStatus", "这台系统没有语音识别，请点按输入文字")
+                main.post {
+                    if (!restart || mode != next) return@post
+                    if (ready) {
+                        engine = Engine.SHERPA
+                        startSherpa(next)
+                        return@post
+                    }
+                    if (SpeechRecognizer.isRecognitionAvailable(activity)) {
+                        engine = Engine.SPEECH
+                        if (recognizer == null) {
+                            recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
+                            recognizer?.setRecognitionListener(this)
+                        }
+                        listen()
+                        return@post
+                    }
+                    engine = Engine.NONE
+                    channel.invokeMethod("onStatus", "这台系统没有语音识别，请点按输入文字")
+                }
+            }, "clock-voice-start").apply { isDaemon = true }.start()
         }
     }
 

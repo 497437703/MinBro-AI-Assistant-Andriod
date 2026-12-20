@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tablet_clock/assistant/assistant_state.dart';
+import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/data/alarm_store.dart';
 import 'package:tablet_clock/data/device_zone.dart';
 import 'package:tablet_clock/data/json_store.dart';
@@ -20,7 +21,11 @@ class ClockState extends ChangeNotifier {
     required this.bridge,
     required this.assistant,
     ElapsedClock? elapsed,
-  }) : elapsed = elapsed ?? ElapsedClock();
+    CivilClock? civil,
+  })  : elapsed = elapsed ?? ElapsedClock(),
+        civil = civil ?? CivilClock() {
+    this.civil.accept(clockNow);
+  }
 
   final JsonStore store;
   final AlarmStore alarms;
@@ -31,6 +36,7 @@ class ClockState extends ChangeNotifier {
   final AlarmBridge bridge;
   final AssistantState assistant;
   final ElapsedClock elapsed;
+  final CivilClock civil;
 
   int tabIndex = 0;
   bool alarmEditing = false;
@@ -64,6 +70,7 @@ class ClockState extends ChangeNotifier {
     await state.timer.load();
     await state.world.load();
     await state.syncNative();
+    await state.wallNow();
     return state;
   }
 
@@ -115,14 +122,34 @@ class ClockState extends ChangeNotifier {
     );
   }
 
+  int _nativeTicks = 0;
+
   Future<DateTime> wallNow() async {
-    final ms = await bridge.currentTimeMillis();
-    clockNow = DateTime.fromMillisecondsSinceEpoch(ms);
+    try {
+      civil.accept(await bridge.wallClock());
+    } catch (_) {}
+    // Do not use currentTimeMillis / DateTime.fromMillisecondsSinceEpoch —
+    // on this tablet those are Unix epoch (1月1日 08:xx) even when the
+    // status-bar clock is correct. Only civil fields/text are trusted.
+    if (!civil.hasAnchor) {
+      civil.accept(DateTime.now());
+    }
+    if (!civil.hasAnchor) {
+      civil.accept(assistant.weatherNow?.wallTime);
+    }
+    clockNow = civil.now();
     return clockNow;
   }
 
   Future<void> tickClock() async {
-    final now = await wallNow();
+    _nativeTicks++;
+    if (!civil.hasAnchor || _nativeTicks >= 4) {
+      _nativeTicks = 0;
+      await wallNow();
+    } else {
+      clockNow = civil.now();
+    }
+    final now = clockNow;
     if (timer.active?.running == true) {
       await maybeFireTimer(now);
     }

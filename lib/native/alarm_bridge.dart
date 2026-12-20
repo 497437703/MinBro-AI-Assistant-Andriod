@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:tablet_clock/assistant/civil_time.dart';
 
 class AlarmBridge {
   AlarmBridge({MethodChannel? channel})
@@ -126,27 +127,14 @@ class AlarmBridge {
   Future<DateTime?> wallClock() async {
     try {
       final raw = await _channel.invokeMethod<dynamic>('wallClock');
-      if (raw is Map) {
-        final year = (raw['year'] as num?)?.toInt();
-        final month = (raw['month'] as num?)?.toInt();
-        final day = (raw['day'] as num?)?.toInt();
-        final hour = (raw['hour'] as num?)?.toInt();
-        final minute = (raw['minute'] as num?)?.toInt();
-        final second = (raw['second'] as num?)?.toInt();
-        if (year == null || month == null || day == null) return null;
-        return DateTime(
-          year,
-          month,
-          day,
-          hour ?? 0,
-          minute ?? 0,
-          second ?? 0,
-        );
-      }
+      return parseWallClock(raw);
     } on MissingPluginException {
       return null;
+    } on PlatformException {
+      return null;
+    } catch (_) {
+      return null;
     }
-    return null;
   }
 }
 

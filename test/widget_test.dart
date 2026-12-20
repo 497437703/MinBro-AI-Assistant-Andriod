@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tablet_clock/app.dart';
+import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/data/device_zone.dart';
 import 'package:tablet_clock/state/clock_state.dart';
 import 'package:tablet_clock/widgets/round_control.dart';
@@ -47,10 +48,15 @@ void main() {
     expect(find.text('家教'), findsNothing);
     expect(find.textContaining('北京'), findsWidgets);
     final now = DateTime.now();
-    if (now.month != 1 || now.day != 1) {
+    if (isPlausibleCivil(now)) {
+      if (now.month != 1 || now.day != 1) {
+        expect(find.textContaining('1月1日'), findsNothing);
+      }
+      expect(find.textContaining('${now.month}月${now.day}日'), findsOneWidget);
+    } else {
       expect(find.textContaining('1月1日'), findsNothing);
+      expect(find.text('时间同步中'), findsOneWidget);
     }
-    expect(find.textContaining('${now.month}月${now.day}日'), findsOneWidget);
   });
 
   testWidgets('settings is reached from the 助手 tab', (tester) async {

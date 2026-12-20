@@ -23,10 +23,16 @@ object SherpaVoice {
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile
-    private var loaded = false
+    private var jniLoaded = false
 
     @Volatile
-    private var loadFailed = false
+    private var jniFailed = false
+
+    @Volatile
+    private var kwsFailed = false
+
+    @Volatile
+    private var asrFailed = false
 
     private var kws: KeywordSpotter? = null
     private var asr: OnlineRecognizer? = null
@@ -49,7 +55,12 @@ object SherpaVoice {
 
     @Synchronized
     fun available(context: Context): Boolean {
-        return ensure(context)
+        return ensureKws(context)
+    }
+
+    @Synchronized
+    fun availableAsr(context: Context): Boolean {
+        return ensureAsr(context)
     }
 
     @Synchronized
@@ -59,7 +70,7 @@ object SherpaVoice {
         onWake: () -> Unit,
         onStatus: (String) -> Unit,
     ): Boolean {
-        if (!ensure(context)) return false
+        if (!ensureKws(context)) return false
         this.keywords = encodedKeywords.ifBlank { "x iǎo zhì @小智" }
         this.onWake = onWake
         this.onStatus = onStatus
@@ -76,7 +87,7 @@ object SherpaVoice {
         onSpeech: (String, Boolean) -> Unit,
         onStatus: (String) -> Unit,
     ): Boolean {
-        if (!ensure(context)) return false
+        if (!ensureAsr(context)) return false
         this.onSpeech = onSpeech
         this.onStatus = onStatus
         this.onWake = null
@@ -112,15 +123,34 @@ object SherpaVoice {
         asr?.release()
         kws = null
         asr = null
-        loaded = false
+        jniLoaded = false
+        kwsFailed = false
+        asrFailed = false
     }
 
-    private fun ensure(context: Context): Boolean {
-        if (loaded) return kws != null
-        if (loadFailed) return false
+    private fun loadJni(): Boolean {
+        if (jniLoaded) return true
+        if (jniFailed) return false
         return try {
-            val app = context.applicationContext
-            val assets = app.assets
+            System.loadLibrary("onnxruntime")
+            System.loadLibrary("onnxruntime4j_jni")
+            System.loadLibrary("sherpa-onnx-c-api")
+            System.loadLibrary("sherpa-onnx-cxx-api")
+            System.loadLibrary("sherpa-onnx-jni")
+            jniLoaded = true
+            true
+        } catch (error: Throwable) {
+            jniFailed = true
+            onStatus?.let { cb -> main.post { cb("本机唤醒库未能加载") } }
+            false
+        }
+    }
+
+    private fun ensureKws(context: Context): Boolean {
+        if (kws != null) return true
+        if (kwsFailed || !loadJni()) return false
+        return try {
+            val assets = context.applicationContext.assets
             kws = KeywordSpotter(
                 assetManager = assets,
                 config = KeywordSpotterConfig(
@@ -142,6 +172,20 @@ object SherpaVoice {
                     keywordsScore = 1.5f,
                 ),
             )
+            kws != null
+        } catch (error: Throwable) {
+            kwsFailed = true
+            kws = null
+            onStatus?.let { cb -> main.post { cb("本机唤醒模型未能加载：${error.message}") } }
+            false
+        }
+    }
+
+    private fun ensureAsr(context: Context): Boolean {
+        if (asr != null) return true
+        if (asrFailed || !loadJni()) return false
+        return try {
+            val assets = context.applicationContext.assets
             asr = OnlineRecognizer(
                 assetManager = assets,
                 config = OnlineRecognizerConfig(
@@ -161,14 +205,11 @@ object SherpaVoice {
                     enableEndpoint = true,
                 ),
             )
-            loaded = true
-            kws != null
+            asr != null
         } catch (error: Throwable) {
-            loadFailed = true
-            loaded = true
-            kws = null
+            asrFailed = true
             asr = null
-            onStatus?.let { cb -> main.post { cb("本机唤醒模型未能加载：${error.message}") } }
+            onStatus?.let { cb -> main.post { cb("本机听写模型未能加载：${error.message}") } }
             false
         }
     }

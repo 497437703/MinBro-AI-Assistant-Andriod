@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/assistant/models.dart';
 
 /// Current conditions from the public Open-Meteo API. No key and no GPS.
@@ -57,6 +58,7 @@ class WeatherClient {
       temperatureC: (current['temperature_2m'] as num).round(),
       weatherCode: (current['weather_code'] as num).toInt(),
       fetchedAt: DateTime.now(),
+      wallTime: parseIsoCivil(current['time'] as String?),
     );
   }
 

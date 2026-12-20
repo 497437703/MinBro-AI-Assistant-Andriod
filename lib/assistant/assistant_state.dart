@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:tablet_clock/assistant/album.dart';
 import 'package:tablet_clock/assistant/backend_store.dart';
+import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/assistant/calendar_command.dart';
 import 'package:tablet_clock/assistant/dify_client.dart';
 import 'package:tablet_clock/assistant/home_assistant.dart';
@@ -67,6 +68,14 @@ class AssistantState extends ChangeNotifier {
 
   AssistantPrefs get prefs => backends.prefs;
 
+  DateTime get wallNow {
+    final fromWeather = weatherNow?.wallTime;
+    if (fromWeather != null && isPlausibleCivil(fromWeather)) return fromWeather;
+    final dart = DateTime.now();
+    if (isPlausibleCivil(dart)) return dart;
+    return fromWeather ?? dart;
+  }
+
   static Future<AssistantState> load(JsonStore store) async {
     final backends = BackendStore(store);
     final sessions = SessionStore(store);
@@ -109,25 +118,37 @@ class AssistantState extends ChangeNotifier {
   Future<void> bootstrapAfterFirstFrame() async {
     if (!startBackground || _bootstrapped) return;
     _bootstrapped = true;
-    voice.attach();
-    voice.onWake = () {
-      unawaited(onWake());
-    };
-    voice.onSpeech = (text, {required isFinal}) {
-      if (isFinal && conversationOpen) unawaited(submitUserText(text));
-    };
-    voice.onStatus = (message) {
-      statusLine = message;
+    try {
+      voice.attach();
+      voice.onWake = () {
+        unawaited(onWake());
+      };
+      voice.onSpeech = (text, {required isFinal}) {
+        if (isFinal && conversationOpen) unawaited(submitUserText(text));
+      };
+      voice.onStatus = (message) {
+        statusLine = message;
+        notifyListeners();
+      };
+      await refreshSidePanels();
+    } catch (error) {
+      statusLine = '部分功能未能启动';
+      lastError = '$error';
       notifyListeners();
-    };
-    await refreshSidePanels();
-    await _maybeStartWake();
+    }
+    try {
+      await _maybeStartWake();
+    } catch (_) {
+      wakeReady = false;
+      statusLine = '可以说唤醒词失败时，请点麦克风或打字';
+      notifyListeners();
+    }
   }
 
   Future<void> refreshSidePanels() async {
     docs = await knowledge.load();
     final events = await agenda.load();
-    final now = DateTime.now();
+    final now = wallNow;
     todayEvents = events
         .where(
           (e) =>
@@ -144,11 +165,16 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> _refreshAlbum() async {
-    final result = await album.listFolder(prefs.baiduAlbumPath);
-    albumPhotos = result.photos.isEmpty
-        ? const [AlbumPhoto.family]
-        : result.photos;
-    albumStatus = result.status;
+    try {
+      final result = await album.listFolder(prefs.baiduAlbumPath);
+      albumPhotos = result.photos.isEmpty
+          ? const [AlbumPhoto.family]
+          : result.photos;
+      albumStatus = result.status;
+    } catch (_) {
+      albumPhotos = const [AlbumPhoto.family];
+      albumStatus = '相册加载失败，显示默认照片';
+    }
   }
 
   Future<void> setBaiduAlbumPath(String path) async {
@@ -353,7 +379,7 @@ class AssistantState extends ChangeNotifier {
       return '$verb ${matches.map((d) => d.name).join('、')}。';
     }
 
-    final agenda = parseAgendaCommand(text, now: DateTime.now());
+    final agenda = parseAgendaCommand(text, now: wallNow);
     if (agenda != null) {
       return _applyAgenda(agenda);
     }
@@ -444,7 +470,7 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<String> _applyAgenda(AgendaCommand command) async {
-    final now = DateTime.now();
+    final now = wallNow;
     switch (command.op) {
       case AgendaOp.create:
         final start = command.start ?? now;

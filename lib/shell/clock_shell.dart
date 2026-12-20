@@ -63,6 +63,7 @@ class _ClockShellState extends State<ClockShell> {
                         AssistantTab(
                           assistant: state.assistant,
                           bridge: state.bridge,
+                          now: () => state.clockNow,
                         ),
                         WorldClockTab(state: state),
                         AlarmTab(state: state),
