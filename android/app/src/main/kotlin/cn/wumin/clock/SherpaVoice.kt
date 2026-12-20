@@ -6,7 +6,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
@@ -15,6 +14,7 @@ import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import kotlin.math.sqrt
 
 /**
  * On-device Chinese wake + ASR. Lives only in the `:wake` process.
@@ -50,10 +50,12 @@ object SherpaVoice {
 
     private var keywords = "x iǎo zh ì @小智"
     private var lastPartial = ""
-    private var lastPartialAt = 0L
+    private var micSilenceMs = 0
+    private var loopGen = 0
 
-    /** Commit dictation after this much quiet time, even if sherpa endpoint does not fire. */
-    private const val silenceCommitMs = 900L
+    /** Commit after the microphone itself is quiet, or when sherpa endpoints. */
+    private const val silenceCommitMs = 900
+    private const val micSilenceRms = 0.012f
     private var onWake: (() -> Unit)? = null
     private var onSpeech: ((String, Boolean) -> Unit)? = null
     private var onStatus: ((String) -> Unit)? = null
@@ -109,7 +111,7 @@ object SherpaVoice {
         if (!ensureAsr(context)) return false
         mode = Mode.CONVERSE
         lastPartial = ""
-        lastPartialAt = 0L
+        micSilenceMs = 0
         rebuildStreams()
         return startMic(context)
     }
@@ -117,16 +119,18 @@ object SherpaVoice {
     @Synchronized
     fun stop() {
         running = false
+        loopGen += 1
         mode = Mode.IDLE
-        try {
-            recorder?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            recorder?.release()
-        } catch (_: Exception) {
-        }
+        val old = recorder
         recorder = null
+        try {
+            old?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            old?.release()
+        } catch (_: Exception) {
+        }
         kwsStream?.release()
         asrStream?.release()
         kwsStream = null
@@ -243,11 +247,18 @@ object SherpaVoice {
     }
 
     private fun startMic(context: Context): Boolean {
-        val existing = recorder
-        if (running && existing != null &&
-            existing.recordingState == AudioRecord.RECORDSTATE_RECORDING
-        ) {
-            return true
+        running = false
+        loopGen += 1
+        val gen = loopGen
+        val old = recorder
+        recorder = null
+        try {
+            old?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            old?.release()
+        } catch (_: Exception) {
         }
         val sampleRate = 16000
         val minBuf = AudioRecord.getMinBufferSize(
@@ -295,15 +306,19 @@ object SherpaVoice {
             onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
             return false
         }
-        Thread({ loop(sampleRate) }, "clock-sherpa").apply { isDaemon = true }.start()
+        Thread({ loop(sampleRate, gen) }, "clock-sherpa").apply { isDaemon = true }.start()
         return true
     }
 
-    private fun loop(sampleRate: Int) {
+    private fun loop(sampleRate: Int, gen: Int) {
         val shortBuf = ShortArray(sampleRate / 10)
-        while (running) {
+        while (running && gen == loopGen) {
             val rec = recorder ?: break
-            val n = rec.read(shortBuf, 0, shortBuf.size)
+            val n = try {
+                rec.read(shortBuf, 0, shortBuf.size)
+            } catch (_: Throwable) {
+                break
+            }
             if (n <= 0) continue
             val samples = FloatArray(n) { shortBuf[it] / 32768.0f }
             when (mode) {
@@ -328,28 +343,40 @@ object SherpaVoice {
                         recognizer.decode(stream)
                     }
                     val text = recognizer.getResult(stream).text.trim()
-                    val now = SystemClock.elapsedRealtime()
                     if (text.isNotEmpty() && text != lastPartial) {
                         lastPartial = text
-                        lastPartialAt = now
                         main.post { onSpeech?.invoke(text, false) }
                     }
+                    val energy = rms(samples, n)
+                    val frameMs = (n * 1000 / sampleRate).coerceAtLeast(1)
+                    if (energy < micSilenceRms) {
+                        micSilenceMs += frameMs
+                    } else {
+                        micSilenceMs = 0
+                    }
+                    val finalText = if (text.isNotEmpty()) text else lastPartial
                     val endpoint = recognizer.isEndpoint(stream)
-                    val quiet = lastPartial.isNotEmpty() &&
-                        lastPartialAt > 0L &&
-                        now - lastPartialAt >= silenceCommitMs
-                    if (endpoint || quiet) {
-                        val finalText = if (text.isNotEmpty()) text else lastPartial
+                    val micQuiet = micSilenceMs >= silenceCommitMs && finalText.isNotEmpty()
+                    if ((endpoint || micQuiet) && finalText.isNotEmpty()) {
                         recognizer.reset(stream)
                         lastPartial = ""
-                        lastPartialAt = 0L
-                        if (finalText.isNotEmpty()) {
-                            main.post { onSpeech?.invoke(finalText, true) }
-                        }
+                        micSilenceMs = 0
+                        main.post { onSpeech?.invoke(finalText, true) }
                     }
                 }
                 Mode.IDLE -> {}
             }
         }
+    }
+
+    private fun rms(samples: FloatArray, n: Int): Float {
+        if (n <= 0) return 0f
+        val count = n.coerceAtMost(samples.size)
+        var sum = 0.0
+        for (i in 0 until count) {
+            val sample = samples[i]
+            sum += sample * sample
+        }
+        return sqrt(sum / count).toFloat()
     }
 }

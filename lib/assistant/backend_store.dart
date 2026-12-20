@@ -23,6 +23,7 @@ class AssistantPrefs {
     this.activeSessionId = '',
     this.doubaoApiKey = '',
     this.doubaoEndpoint = '',
+    this.doubaoSpeechKey = '',
     Map<String, String>? difyConversationIds,
   })  : backends = backends ?? <AssistantBackend>[],
         difyConversationIds = difyConversationIds ?? <String, String>{};
@@ -44,6 +45,9 @@ class AssistantPrefs {
 
   /// Ark endpoint id, for example ep-xxxx. Not a secret by itself.
   String doubaoEndpoint;
+
+  /// Doubao speech-synthesis key. Not the Ark key. Never log this value.
+  String doubaoSpeechKey;
   final Map<String, String> difyConversationIds;
 
   bool get doubaoReady =>
@@ -82,6 +86,7 @@ class AssistantPrefs {
         'activeSessionId': activeSessionId,
         'doubaoApiKey': doubaoApiKey,
         'doubaoEndpoint': doubaoEndpoint,
+        'doubaoSpeechKey': doubaoSpeechKey,
         'difyConversationIds': difyConversationIds,
       };
 
@@ -118,6 +123,7 @@ class AssistantPrefs {
       activeSessionId: json['activeSessionId'] as String? ?? '',
       doubaoApiKey: json['doubaoApiKey'] as String? ?? '',
       doubaoEndpoint: json['doubaoEndpoint'] as String? ?? '',
+      doubaoSpeechKey: json['doubaoSpeechKey'] as String? ?? '',
       difyConversationIds: ids,
     );
   }

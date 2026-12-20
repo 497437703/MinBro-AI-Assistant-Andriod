@@ -78,16 +78,17 @@ class VoiceBridge {
     }
   }
 
-  /// Play synthesized mp3. False means the caller should use [speak].
-  Future<bool> playAudio(List<int> bytes, {int timeoutMs = 12000}) async {
+  /// 1 when playback finishes, 0 when it fails, -1 when [stop] cancels it.
+  /// [bytes] is sent as a [Uint8List] so the platform codec delivers a byte[].
+  Future<int> playAudio(List<int> bytes) async {
+    final payload = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
     try {
-      return await _channel.invokeMethod<bool>('playAudio', {
-            'bytes': bytes,
-            'timeoutMs': timeoutMs,
+      return await _channel.invokeMethod<int>('playAudio', {
+            'bytes': payload,
           }) ??
-          false;
+          0;
     } catch (_) {
-      return false;
+      return 0;
     }
   }
 

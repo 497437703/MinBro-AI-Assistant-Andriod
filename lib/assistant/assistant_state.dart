@@ -133,7 +133,9 @@ class AssistantState extends ChangeNotifier {
       };
       voice.onRecordingStarted = () {
         wakeReady = true;
-        if (!conversationOpen) {
+        if (conversationOpen) {
+          statusLine = '在听…继续说即可';
+        } else {
           statusLine = '请说「${prefs.wakePhrase}」开始对话';
         }
         notifyListeners();
@@ -440,19 +442,26 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> _speakReply(String text) async {
-    final key = prefs.doubaoApiKey.trim();
-    if (key.isNotEmpty) {
+    final key = prefs.doubaoSpeechKey.trim();
+    if (key.isEmpty) {
+      await voice.speak(text);
+      return;
+    }
+    for (final chunk in chunkSpeech(text)) {
+      if (!conversationOpen) return;
       final audio = await synthesizeVolcTts(
         apiKey: key,
-        text: text,
+        text: chunk,
         client: httpClient,
       );
-      if (audio != null && audio.isNotEmpty) {
-        final played = await voice.playAudio(audio);
-        if (played) return;
+      if (audio == null || audio.isEmpty) {
+        await voice.speak(chunk);
+        continue;
       }
+      final code = await voice.playAudio(audio);
+      if (code < 0 || !conversationOpen) return;
+      if (code == 0) await voice.speak(chunk);
     }
-    await voice.speak(text, timeoutMs: 8000);
   }
 
   Future<String> _askDoubao(String text, String sessionId) async {
@@ -483,7 +492,7 @@ class AssistantState extends ChangeNotifier {
       return await active.send(
         message: text,
         sessionId: sessionId,
-        maxTokens: 300,
+        maxTokens: 1024,
         systemPrompt: '你是台历时钟里的语音助手。用简短口语中文回答，不要用 Markdown。',
       );
     } catch (_) {

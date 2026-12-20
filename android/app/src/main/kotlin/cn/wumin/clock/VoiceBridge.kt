@@ -43,6 +43,7 @@ class VoiceBridge(
     private var pending: Mode? = null
     private var awaitingPermission = false
     private var restarts = 0
+    private var sessionGen = 0
 
     private enum class Mode { IDLE, WAKE, CONVERSE }
 
@@ -95,13 +96,16 @@ class VoiceBridge(
         awaitingPermission = false
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
+        awaitingPermission = false
         if (!granted) {
             pending = null
-            mode = Mode.IDLE
             channel.invokeMethod("onStatus", "需要麦克风权限才能唤醒或说话")
             return
         }
-        val next = pending ?: Mode.WAKE
+        val next = pending
+        pending = null
+        // stop() clears pending. A grant that arrives after that must not listen.
+        if (next == null) return
         start(next)
     }
 
@@ -121,11 +125,10 @@ class VoiceBridge(
             }
             "playAudio" -> {
                 val bytes = call.argument<ByteArray>("bytes")
-                val timeout = call.argument<Int>("timeoutMs") ?: 12000
                 if (bytes == null || bytes.isEmpty()) {
-                    result.success(false)
+                    result.success(0)
                 } else {
-                    ClockTts.playMp3(activity, bytes, timeout) { ok -> result.success(ok) }
+                    ClockTts.playMp3(activity, bytes) { code -> result.success(code) }
                 }
             }
             "stopSpeak" -> {
@@ -176,7 +179,10 @@ class VoiceBridge(
     }
 
     private fun start(next: Mode) {
+        sessionGen += 1
+        val gen = sessionGen
         main.post {
+            if (gen != sessionGen) return@post
             ClockTts.stop()
             tellWake(WakeIpc.MSG_STOP)
             mode = next
@@ -206,9 +212,10 @@ class VoiceBridge(
             return
         }
         restarts += 1
+        val gen = sessionGen
         val delay = 700L * restarts
         main.postDelayed({
-            if (mode == Mode.IDLE) return@postDelayed
+            if (gen != sessionGen || mode == Mode.IDLE) return@postDelayed
             try {
                 activity.unbindService(conn)
             } catch (_: Exception) {
@@ -244,8 +251,10 @@ class VoiceBridge(
     }
 
     fun stop() {
+        sessionGen += 1
         mode = Mode.IDLE
         pending = null
+        awaitingPermission = false
         restarts = 0
         ClockTts.stop()
         tellWake(WakeIpc.MSG_STOP)

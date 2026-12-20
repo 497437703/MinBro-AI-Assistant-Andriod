@@ -12,6 +12,7 @@ void main() {
     expect(answerClock('现在几点', now), '现在是15点4分');
     expect(answerClock('今天几号', now), '今天是12月20日，星期日');
     expect(answerClock('打开灯', now), isNull);
+    expect(answerClock('几点开会', now), isNull);
   });
 
   test('weather stays on device', () {
@@ -28,6 +29,7 @@ void main() {
     );
     expect(answerWeather('现在几点', city: '北京', weather: weather), isNull);
     expect(answerWeather('天气', city: '北京'), '北京的天气暂时没有。');
+    expect(answerWeather('明天天气', city: '北京', weather: weather), isNull);
   });
 
   test('today agenda is listed without a model', () {
@@ -41,6 +43,7 @@ void main() {
     expect(answerTodayAgenda('今天有什么日程', events), '今天有1条日程。15点00分 开会');
     expect(answerTodayAgenda('今天有什么日程', const []), '今天没有日程。');
     expect(answerTodayAgenda('添加日程 开会', events), isNull);
+    expect(answerTodayAgenda('明天有什么安排', events), isNull);
   });
 
   test('volc tts stream joins audio and drops empty lines', () {
@@ -49,6 +52,8 @@ void main() {
       jsonEncode({'code': 0, 'data': base64Encode([4])}),
       jsonEncode({'code': 20000000, 'message': 'OK', 'data': null}),
     ].join('\n');
+    expect(chunkSpeech('甲。乙。', limit: 2), ['甲。', '乙。']);
+    expect(chunkSpeech('一二三四五', limit: 3), ['一二三', '四五']);
     expect(decodeVolcTtsStream(payload), [1, 2, 3, 4]);
     expect(decodeVolcTtsStream('{"code":3001,"message":"fail"}'), isNull);
     expect(kVolcTtsUrl, contains('openspeech.bytedance.com'));

@@ -26,6 +26,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
   late final TextEditingController _haToken;
   late final TextEditingController _doubaoKey;
   late final TextEditingController _doubaoEndpoint;
+  late final TextEditingController _doubaoSpeechKey;
 
   AssistantState get assistant => widget.assistant;
 
@@ -41,6 +42,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     _haToken = TextEditingController(text: prefs.haToken);
     _doubaoKey = TextEditingController(text: prefs.doubaoApiKey);
     _doubaoEndpoint = TextEditingController(text: prefs.doubaoEndpoint);
+    _doubaoSpeechKey = TextEditingController(text: prefs.doubaoSpeechKey);
   }
 
   @override
@@ -53,6 +55,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     _haToken.dispose();
     _doubaoKey.dispose();
     _doubaoEndpoint.dispose();
+    _doubaoSpeechKey.dispose();
     super.dispose();
   }
 
@@ -66,6 +69,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     assistant.prefs.haToken = _haToken.text.trim();
     assistant.prefs.doubaoApiKey = _doubaoKey.text.trim();
     assistant.prefs.doubaoEndpoint = _doubaoEndpoint.text.trim();
+    assistant.prefs.doubaoSpeechKey = _doubaoSpeechKey.text.trim();
     await assistant.savePrefs();
     if (mounted) setState(() {});
   }
@@ -100,6 +104,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
             assistant: assistant,
             doubaoKey: _doubaoKey,
             doubaoEndpoint: _doubaoEndpoint,
+            doubaoSpeechKey: _doubaoSpeechKey,
             onSave: _persist,
             onChanged: () => setState(() {}),
           ),
@@ -322,6 +327,7 @@ class _ModelsTab extends StatelessWidget {
     required this.assistant,
     required this.doubaoKey,
     required this.doubaoEndpoint,
+    required this.doubaoSpeechKey,
     required this.onSave,
     required this.onChanged,
   });
@@ -329,6 +335,7 @@ class _ModelsTab extends StatelessWidget {
   final AssistantState assistant;
   final TextEditingController doubaoKey;
   final TextEditingController doubaoEndpoint;
+  final TextEditingController doubaoSpeechKey;
   final Future<void> Function() onSave;
   final VoidCallback onChanged;
 
@@ -350,7 +357,7 @@ class _ModelsTab extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         const Text(
-          '语音提问走火山方舟。在电脑上复制 API Key 和接入点 ID，填到下面。Key 只存在这台平板上。时钟、天气、今日日程不用联网也能答。小智不是默认。',
+          '语音提问走火山方舟。在电脑上复制 API Key、接入点 ID，以及语音合成 Key，填到下面。两把 Key 不一样，只存在这台平板上。时钟、今天的天气、今天的日程不用联网也能答。小智不是默认。',
           style: TextStyle(fontSize: 16, height: 1.35, color: ClockColors.secondary),
         ),
         const SizedBox(height: 12),
@@ -362,7 +369,7 @@ class _ModelsTab extends StatelessWidget {
           decoration: const InputDecoration(
             labelText: 'API Key',
             labelStyle: TextStyle(fontSize: 18),
-            helperText: '火山方舟的 Key。同一把 Key 也用来把回复读出来。',
+            helperText: '只用于火山方舟对话，不会拿去合成语音。',
             helperMaxLines: 2,
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 16),
           ),
@@ -378,6 +385,21 @@ class _ModelsTab extends StatelessWidget {
             labelStyle: TextStyle(fontSize: 18),
             hintText: 'ep- 开头的接入点 ID',
             helperText: '火山方舟推理接入点。不用打开浏览器。',
+            helperMaxLines: 2,
+            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+          ),
+          onSubmitted: (_) => onSave(),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('doubao-speech-key'),
+          controller: doubaoSpeechKey,
+          obscureText: true,
+          style: const TextStyle(fontSize: 20),
+          decoration: const InputDecoration(
+            labelText: '语音合成 Key',
+            labelStyle: TextStyle(fontSize: 18),
+            helperText: '豆包语音的 Key。留空就用系统语音；没有中文语音就响一声。',
             helperMaxLines: 2,
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 16),
           ),
