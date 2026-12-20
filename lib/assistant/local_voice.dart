@@ -30,13 +30,19 @@ String? answerWeather(String raw, {required String city, WeatherNow? weather}) {
 }
 
 String? answerTodayAgenda(String raw, List<AgendaEvent> events) {
-  final text = raw.replaceAll(RegExp(r'\s+'), '');
-  if (RegExp(r'明天|后天|下周').hasMatch(text)) return null;
-  final asks = RegExp(
-    r'^今天有(什么|哪些)(日程|安排|行程)$|^今日日程$|^今天的日程$|^今天有什么安排$|^今天有哪些安排$',
-  ).hasMatch(text);
-  final mutates = RegExp(r'添加|删除|修改|创建|新建|记一下|改到|取消').hasMatch(text);
-  if (!asks || mutates) return null;
+  final text = raw
+      .replaceAll(RegExp(r'\s+'), '')
+      .replaceAll(RegExp(r'[。！？!?，,、.]'), '');
+  if (text.isEmpty) return null;
+  if (RegExp(r'明天|后天|下周|周末').hasMatch(text)) return null;
+  final mutates = RegExp(r'添加|删除|修改|创建|新建|记一下|改到|改成|取消|安排一个').hasMatch(text);
+  if (mutates) return null;
+  final today = RegExp(r'今天|今日').hasMatch(text);
+  final agenda = RegExp(r'日程|安排|行程').hasMatch(text);
+  if (!today || !agenda) return null;
+  final listing = RegExp(r'什么|哪些|吗|呢|有没有|几条|看看|查看|读|报').hasMatch(text) ||
+      RegExp(r'^(今天|今日)(的)?(日程|安排|行程)$').hasMatch(text);
+  if (!listing) return null;
   if (events.isEmpty) return '今天没有日程。';
   final lines = events.map((event) {
     final minute = event.start.minute.toString().padLeft(2, '0');

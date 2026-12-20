@@ -66,6 +66,11 @@ void main() {
     expect(find.byKey(const ValueKey('assistant-today-agenda')), findsOneWidget);
     expect(find.text('今日日程'), findsWidgets);
     expect(find.text('没有日程'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-agenda-add')), findsOneWidget);
+    expect(find.text('添加日程'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-agenda-sync')), findsOneWidget);
+    expect(find.text('同步'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-tutor')), findsNothing);
     expect(find.text('按住说话'), findsNothing);
     expect(find.text('家教'), findsNothing);

@@ -1,9 +1,6 @@
 package cn.wumin.clock
 
 import android.content.Context
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -14,6 +11,8 @@ import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
 /**
@@ -40,7 +39,8 @@ object SherpaVoice {
     private var asr: OnlineRecognizer? = null
     private var kwsStream: OnlineStream? = null
     private var asrStream: OnlineStream? = null
-    private var recorder: AudioRecord? = null
+    private val audio = ArrayBlockingQueue<ShortArray>(12)
+    private var loopThread: Thread? = null
 
     @Volatile
     private var running = false
@@ -51,11 +51,18 @@ object SherpaVoice {
     private var keywords = "x iǎo zh ì @小智"
     private var lastPartial = ""
     private var micSilenceMs = 0
+    private var sincePeakMs = 0
+    private var noiseFloor = 0.05f
+    private var speechPeak = 0f
     private var loopGen = 0
 
-    /** Commit after the microphone itself is quiet, or when sherpa endpoints. */
-    private const val silenceCommitMs = 900
-    private const val micSilenceRms = 0.012f
+    /**
+     * Prefer the sherpa endpoint. Trailing silence is relative to this
+     * utterance, and long enough that a quiet sentence is not cut off.
+     * A last backup commits if the endpoint never fires.
+     */
+    private const val silenceCommitMs = 2400
+    private const val endpointBackupMs = 4500
     private var onWake: (() -> Unit)? = null
     private var onSpeech: ((String, Boolean) -> Unit)? = null
     private var onStatus: ((String) -> Unit)? = null
@@ -96,7 +103,7 @@ object SherpaVoice {
         mode = Mode.WAKE
         lastPartial = ""
         rebuildStreams()
-        return startMic(context)
+        return ensureLoop()
     }
 
     @Synchronized
@@ -112,8 +119,20 @@ object SherpaVoice {
         mode = Mode.CONVERSE
         lastPartial = ""
         micSilenceMs = 0
+        sincePeakMs = 0
+        noiseFloor = 0.05f
+        speechPeak = 0f
         rebuildStreams()
-        return startMic(context)
+        return ensureLoop()
+    }
+
+    /** PCM from the UI process. This process does not open the microphone. */
+    fun pushPcm(frame: ShortArray) {
+        if (!running || mode == Mode.IDLE || frame.isEmpty()) return
+        if (!audio.offer(frame)) {
+            audio.poll()
+            audio.offer(frame)
+        }
     }
 
     @Synchronized
@@ -121,14 +140,11 @@ object SherpaVoice {
         running = false
         loopGen += 1
         mode = Mode.IDLE
-        val old = recorder
-        recorder = null
+        audio.clear()
+        val thread = loopThread
+        loopThread = null
         try {
-            old?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            old?.release()
+            thread?.join(1500)
         } catch (_: Exception) {
         }
         kwsStream?.release()
@@ -246,81 +262,28 @@ object SherpaVoice {
         asrStream = asr?.createStream()
     }
 
-    private fun startMic(context: Context): Boolean {
-        running = false
-        loopGen += 1
-        val gen = loopGen
-        val old = recorder
-        recorder = null
-        try {
-            old?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            old?.release()
-        } catch (_: Exception) {
-        }
-        val sampleRate = 16000
-        val minBuf = AudioRecord.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-        )
-        if (minBuf <= 0) {
-            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
-            return false
-        }
-        val buf = (minBuf * 2).coerceAtLeast(sampleRate / 5 * 2)
-        val rec = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                buf,
-            )
-        } catch (_: Throwable) {
-            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
-            return false
-        }
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
-            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
-            return false
-        }
-        recorder = rec
+    private fun ensureLoop(): Boolean {
         running = true
-        try {
-            rec.startRecording()
-        } catch (_: Throwable) {
-            running = false
-            rec.release()
-            recorder = null
-            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
-            return false
-        }
-        if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            running = false
-            rec.release()
-            recorder = null
-            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
-            return false
-        }
-        Thread({ loop(sampleRate, gen) }, "clock-sherpa").apply { isDaemon = true }.start()
+        if (loopThread?.isAlive == true) return true
+        val gen = loopGen
+        val thread = Thread({ loop(gen) }, "clock-sherpa")
+        thread.isDaemon = true
+        loopThread = thread
+        thread.start()
         return true
     }
 
-    private fun loop(sampleRate: Int, gen: Int) {
-        val shortBuf = ShortArray(sampleRate / 10)
+    private fun loop(gen: Int) {
+        val sampleRate = 16000
         while (running && gen == loopGen) {
-            val rec = recorder ?: break
-            val n = try {
-                rec.read(shortBuf, 0, shortBuf.size)
-            } catch (_: Throwable) {
-                break
-            }
-            if (n <= 0) continue
-            val samples = FloatArray(n) { shortBuf[it] / 32768.0f }
+            val frame = try {
+                audio.poll(200, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                continue
+            } ?: continue
+            if (frame.isEmpty() || gen != loopGen) continue
+            val n = frame.size
+            val samples = FloatArray(n) { frame[it] / 32768.0f }
             when (mode) {
                 Mode.WAKE -> {
                     val stream = kwsStream ?: continue
@@ -349,24 +312,41 @@ object SherpaVoice {
                     }
                     val energy = rms(samples, n)
                     val frameMs = (n * 1000 / sampleRate).coerceAtLeast(1)
-                    if (energy < micSilenceRms) {
-                        micSilenceMs += frameMs
-                    } else {
-                        micSilenceMs = 0
-                    }
+                    noteEnergy(energy, frameMs)
                     val finalText = if (text.isNotEmpty()) text else lastPartial
                     val endpoint = recognizer.isEndpoint(stream)
-                    val micQuiet = micSilenceMs >= silenceCommitMs && finalText.isNotEmpty()
-                    if ((endpoint || micQuiet) && finalText.isNotEmpty()) {
+                    val trailing = micSilenceMs >= silenceCommitMs && finalText.isNotEmpty()
+                    val backup = sincePeakMs >= endpointBackupMs && finalText.isNotEmpty()
+                    if ((endpoint || trailing || backup) && finalText.isNotEmpty()) {
                         recognizer.reset(stream)
                         lastPartial = ""
                         micSilenceMs = 0
+                        sincePeakMs = 0
+                        speechPeak = 0f
                         main.post { onSpeech?.invoke(finalText, true) }
                     }
                 }
                 Mode.IDLE -> {}
             }
         }
+    }
+
+    private fun noteEnergy(energy: Float, frameMs: Int) {
+        if (energy < noiseFloor) {
+            noiseFloor += (energy - noiseFloor) * 0.2f
+        }
+        val aboveSpeech = speechPeak > 0.004f && energy > speechPeak * 0.45f
+        val aboveRoom = energy > noiseFloor * 1.6f && energy > 0.004f
+        if (aboveSpeech || (aboveRoom && energy >= speechPeak)) {
+            speechPeak = energy
+            sincePeakMs = 0
+            micSilenceMs = 0
+            return
+        }
+        sincePeakMs += frameMs
+        val room = noiseFloor.coerceAtLeast(0.001f)
+        val paused = speechPeak > room * 2.2f && energy < speechPeak * 0.28f
+        if (paused) micSilenceMs += frameMs else micSilenceMs = 0
     }
 
     private fun rms(samples: FloatArray, n: Int): Float {

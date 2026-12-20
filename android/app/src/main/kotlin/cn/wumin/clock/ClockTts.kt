@@ -43,23 +43,23 @@ object ClockTts {
             return
         }
         main.post {
+            stopEngine()
+            val previous = onDone
+            onDone = null
             speakToken += 1
             val token = speakToken
             speakStarted = false
+            previous?.invoke()
+            if (token != speakToken) return@post
+            // Stored before engine setup so stop() or a newer speak() can finish it.
+            onDone = done
             ensure(context) { ok, zh ->
                 if (token != speakToken) return@ensure
-                if (!ok || !zh) {
-                    onDone = done
+                if (!ok || !zh || tts == null) {
                     playCue(context) { finishSpeak(token) }
                     return@ensure
                 }
-                val engine = tts
-                if (engine == null) {
-                    onDone = done
-                    playCue(context) { finishSpeak(token) }
-                    return@ensure
-                }
-                onDone = done
+                val engine = tts ?: return@ensure
                 val id = UUID.randomUUID().toString()
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
@@ -84,11 +84,18 @@ object ClockTts {
                     playCue(context) { finishSpeak(token) }
                     return@ensure
                 }
-                val stall = timeoutMs.coerceIn(1000, 8000).toLong()
+                val startWait = timeoutMs.coerceIn(1000, 8000).toLong()
                 main.postDelayed({
                     if (token != speakToken || speakStarted) return@postDelayed
+                    stopEngine()
                     finishSpeak(token)
-                }, stall)
+                }, startWait)
+                val maxWait = (8000L + spoken.length * 450L).coerceAtMost(90000L)
+                main.postDelayed({
+                    if (token != speakToken) return@postDelayed
+                    stopEngine()
+                    finishSpeak(token)
+                }, maxWait)
             }
         }
     }
@@ -100,9 +107,7 @@ object ClockTts {
     /** 1 finished, 0 failed or stalled, -1 stopped. Does not cut a playing file. */
     fun playMp3(context: Context, bytes: ByteArray, done: (Int) -> Unit) {
         main.post {
-            playToken += 1
-            val token = playToken
-            playCallback = done
+            val token = beginPlay(done)
             val file = File(context.cacheDir, "doubao-reply.mp3")
             try {
                 file.writeBytes(bytes)
@@ -125,10 +130,7 @@ object ClockTts {
 
     fun stop() {
         main.post {
-            try {
-                tts?.stop()
-            } catch (_: Exception) {
-            }
+            stopEngine()
             finishSpeak(speakToken)
             completePlay(playToken, -1)
         }
@@ -151,12 +153,30 @@ object ClockTts {
         }
     }
 
+    private fun stopEngine() {
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun finishSpeak(token: Int) {
         if (token != speakToken) return
         speakToken += 1
+        speakStarted = false
         val cb = onDone
         onDone = null
         cb?.invoke()
+    }
+
+    /** Finish the previous playback, release its player, then own [done]. */
+    private fun beginPlay(done: (Int) -> Unit): Int {
+        if (player != null || playCallback != null) {
+            completePlay(playToken, -1)
+        }
+        playToken += 1
+        playCallback = done
+        return playToken
     }
 
     private fun ensure(context: Context, done: (Boolean, Boolean) -> Unit) {
@@ -274,9 +294,7 @@ object ClockTts {
      */
     private fun playPrepared(context: Context, done: () -> Unit) {
         main.post {
-            playToken += 1
-            val token = playToken
-            playCallback = { done() }
+            val token = beginPlay { done() }
             val next = MediaPlayer()
             var fd: AssetFileDescriptor? = null
             try {

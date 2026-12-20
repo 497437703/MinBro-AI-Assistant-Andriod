@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:tablet_clock/assistant/album.dart';
@@ -62,6 +64,10 @@ class AssistantState extends ChangeNotifier {
   List<AlbumPhoto> albumPhotos = const [AlbumPhoto.family];
   ChatSession? session;
   bool wakeReady = false;
+
+  /// Phrase that is actually being recorded. Saving the Doubao key must not
+  /// tear this down and restart a silent recorder.
+  String? _wakeArmedPhrase;
   String? lastError;
   bool _bootstrapped = false;
   XiaozhiClient? _xiaozhi;
@@ -129,6 +135,13 @@ class AssistantState extends ChangeNotifier {
       };
       voice.onStatus = (message) {
         statusLine = message;
+        if (message.contains('未能') ||
+            message.contains('无法') ||
+            message.contains('已退出') ||
+            message.contains('需要麦克风')) {
+          wakeReady = false;
+          _wakeArmedPhrase = null;
+        }
         notifyListeners();
       };
       voice.onRecordingStarted = () {
@@ -136,6 +149,7 @@ class AssistantState extends ChangeNotifier {
         if (conversationOpen) {
           statusLine = '在听…继续说即可';
         } else {
+          _wakeArmedPhrase = prefs.wakePhrase.trim();
           statusLine = '请说「${prefs.wakePhrase}」开始对话';
         }
         notifyListeners();
@@ -230,10 +244,13 @@ class AssistantState extends ChangeNotifier {
   Future<void> _maybeStartWake() async {
     if (conversationOpen) return;
     if (!prefs.wakeEnabled) {
-      await voice.stop();
+      _wakeArmedPhrase = null;
       wakeReady = false;
+      await voice.stop();
       return;
     }
+    final phrase = prefs.wakePhrase.trim();
+    if (wakeReady && _wakeArmedPhrase == phrase) return;
     final available = await voice.isAvailable();
     if (!available) {
       wakeReady = false;
@@ -268,6 +285,8 @@ class AssistantState extends ChangeNotifier {
 
   Future<void> endConversation() async {
     conversationOpen = false;
+    _wakeArmedPhrase = null;
+    wakeReady = false;
     phase = TalkPhase.idle;
     mood = FaceMood.calm;
     statusLine = '正在打开麦克风';
@@ -635,11 +654,83 @@ class AssistantState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> addTodayEvent({required String title, required DateTime start}) async {
+    final text = title.trim();
+    if (text.isEmpty) return;
+    await agenda.add(title: text, start: start);
+    await refreshSidePanels();
+    notifyListeners();
+  }
+
+  /// Merge today's on-device calendar into the local list. No browser login.
+  Future<void> syncTodayAgenda() async {
+    final remote = await _readDeviceToday();
+    if (remote == null) {
+      await refreshSidePanels();
+      statusLine = '没有读到系统日历，本地日程已刷新';
+      notifyListeners();
+      return;
+    }
+    if (!remote.granted) {
+      await refreshSidePanels();
+      statusLine = '没有日历权限，本地日程还在';
+      notifyListeners();
+      return;
+    }
+    final local = await agenda.load();
+    final kept = local.where((event) => !event.id.startsWith('cal:')).toList();
+    final seen = <String>{
+      for (final event in kept) _eventKey(event.title, event.start),
+    };
+    final merged = [...kept];
+    for (final item in remote.events) {
+      final start = DateTime.fromMillisecondsSinceEpoch(item.start);
+      if (!seen.add(_eventKey(item.title, start))) continue;
+      merged.add(
+        AgendaEvent(
+          id: 'cal:${item.start}:${item.title.hashCode}',
+          title: item.title,
+          start: start,
+        ),
+      );
+    }
+    await agenda.replaceAll(merged);
+    await refreshSidePanels();
+    statusLine = remote.events.isEmpty ? '系统日历今天没有日程' : '已同步今天的系统日历';
+    notifyListeners();
+  }
+
   Future<void> savePrefs() async {
     await backends.save();
     await _maybeStartWake();
     await refreshSidePanels();
     notifyListeners();
+  }
+
+  String _eventKey(String title, DateTime start) {
+    return '$title|${start.year}-${start.month}-${start.day}-${start.hour}-${start.minute}';
+  }
+
+  Future<({bool granted, List<({String title, int start})> events})?> _readDeviceToday() async {
+    try {
+      final raw = await const MethodChannel('cn.wumin.clock/calendar')
+          .invokeMethod<Object?>('todayEvents');
+      if (raw is! Map) return null;
+      final events = <({String title, int start})>[];
+      final list = raw['events'];
+      if (list is List) {
+        for (final item in list) {
+          if (item is! Map) continue;
+          final title = (item['title'] as String? ?? '').trim();
+          final start = (item['start'] as num?)?.toInt() ?? 0;
+          if (title.isEmpty || start <= 0) continue;
+          events.add((title: title, start: start));
+        }
+      }
+      return (granted: raw['granted'] == true, events: events);
+    } catch (_) {
+      return null;
+    }
   }
 
   @override

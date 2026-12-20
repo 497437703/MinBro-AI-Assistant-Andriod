@@ -24,6 +24,13 @@ class MainActivity : FlutterFragmentActivity() {
         val bridge = VoiceBridge(this, voiceChannel)
         voice = bridge
         voiceChannel.setMethodCallHandler { call, result -> bridge.handle(call, result) }
+        val calendarChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DeviceCalendar.CHANNEL,
+        )
+        calendarChannel.setMethodCallHandler { call, result ->
+            DeviceCalendar.handle(this, call, result)
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -33,6 +40,7 @@ class MainActivity : FlutterFragmentActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         voice?.onRequestPermissionsResult(requestCode, grantResults)
+        DeviceCalendar.onRequestPermissionsResult(this, requestCode, grantResults)
     }
 
     override fun onResume() {

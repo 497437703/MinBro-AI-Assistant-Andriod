@@ -30,6 +30,13 @@ class WakeService : Service() {
                     } catch (_: Throwable) {
                     }
                 }
+                WakeIpc.MSG_AUDIO -> {
+                    val pcm = msg.data.getShortArray(WakeIpc.KEY_PCM) ?: return
+                    try {
+                        SherpaVoice.pushPcm(pcm)
+                    } catch (_: Throwable) {
+                    }
+                }
                 else -> super.handleMessage(msg)
             }
         }
@@ -69,9 +76,7 @@ class WakeService : Service() {
         } catch (_: Throwable) {
             false
         }
-        if (ok) {
-            send(WakeIpc.MSG_ON_RECORDING, Bundle())
-        } else {
+        if (!ok) {
             sendStatus("本机唤醒未能启动，时钟仍可用")
         }
     }
@@ -94,9 +99,7 @@ class WakeService : Service() {
         } catch (_: Throwable) {
             false
         }
-        if (ok) {
-            send(WakeIpc.MSG_ON_RECORDING, Bundle())
-        } else {
+        if (!ok) {
             sendStatus("本机听写未能启动，时钟仍可用")
         }
     }

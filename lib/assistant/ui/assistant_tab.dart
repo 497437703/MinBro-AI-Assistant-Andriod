@@ -7,7 +7,6 @@ import 'package:tablet_clock/assistant/calendar_command.dart';
 import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/assistant/models.dart';
 import 'package:tablet_clock/assistant/ui/circular_album.dart';
-import 'package:tablet_clock/assistant/ui/settings_screen.dart';
 import 'package:tablet_clock/native/alarm_bridge.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
@@ -92,15 +91,6 @@ class _AssistantTabState extends State<AssistantTab> {
 
   void _onChange() {
     if (mounted) setState(() {});
-  }
-
-  Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AssistantSettingsScreen(assistant: widget.assistant),
-      ),
-    );
-    await widget.assistant.refreshSidePanels();
   }
 
   Future<void> _editCity() async {
@@ -275,6 +265,29 @@ class _AssistantTabState extends State<AssistantTab> {
                       },
                     ),
             ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    key: const ValueKey('assistant-agenda-add'),
+                    onPressed: () => _addTodayEvent(context, assistant),
+                    icon: const Icon(Icons.add, color: ClockColors.orange),
+                    label: const Text('添加日程'),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton.icon(
+                    key: const ValueKey('assistant-agenda-sync'),
+                    onPressed: () {
+                      unawaited(assistant.syncTodayAgenda());
+                    },
+                    icon: const Icon(Icons.sync, color: ClockColors.orange),
+                    label: const Text('同步'),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -298,10 +311,8 @@ class _AssistantTabState extends State<AssistantTab> {
     final assistant = widget.assistant;
     final turns = assistant.session?.turns ?? const <ChatTurn>[];
     final last = turns.isEmpty ? null : turns.last;
-    return Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 56, 8),
+    return Padding(
+          padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
           child: Column(
             children: [
               Expanded(
@@ -352,19 +363,79 @@ class _AssistantTabState extends State<AssistantTab> {
               ),
             ],
           ),
-        ),
-        Positioned(
-          right: 4,
-          bottom: 4,
-          child: IconButton(
-            key: const ValueKey('assistant-settings'),
-            tooltip: '设置',
-            iconSize: 22,
-            onPressed: _openSettings,
-            icon: const Icon(Icons.settings, size: 22, color: ClockColors.secondary),
-          ),
-        ),
-      ],
     );
   }
+}
+
+Future<void> _addTodayEvent(BuildContext context, AssistantState assistant) async {
+  final title = TextEditingController();
+  var when = assistant.wallNow;
+  final added = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      return StatefulBuilder(
+        builder: (context, setLocal) {
+          return AlertDialog(
+            backgroundColor: ClockColors.surface,
+            title: const Text('添加今日日程'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: title,
+                  autofocus: true,
+                  style: const TextStyle(fontSize: 20),
+                  decoration: const InputDecoration(
+                    hintText: '标题',
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: TimeOfDay.fromDateTime(when),
+                      );
+                      if (picked == null) return;
+                      setLocal(() {
+                        when = DateTime(
+                          when.year,
+                          when.month,
+                          when.day,
+                          picked.hour,
+                          picked.minute,
+                        );
+                      });
+                    },
+                    child: Text(
+                      '时间 ${formatAgendaTime(when)}',
+                      style: const TextStyle(fontSize: 18),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('添加'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+  final text = title.text.trim();
+  title.dispose();
+  if (added != true || text.isEmpty) return;
+  await assistant.addTodayEvent(title: text, start: when);
 }

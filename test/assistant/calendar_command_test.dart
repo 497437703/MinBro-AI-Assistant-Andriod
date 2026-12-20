@@ -33,6 +33,14 @@ void main() {
     expect(parseAgendaCommand('今天天气怎么样', now: now), isNull);
   });
 
+  test('agenda questions do not create events', () {
+    expect(parseAgendaCommand('今天有什么日程', now: now), isNull);
+    expect(parseAgendaCommand('今天有什么日程？', now: now), isNull);
+    expect(parseAgendaCommand('看看今天的日程', now: now), isNull);
+    expect(parseAgendaCommand('今天的行程是什么', now: now), isNull);
+    expect(parseAgendaCommand('添加什么日程', now: now), isNull);
+  });
+
   test('wake keywords encode 小智 as kws tokens', () {
     expect(encodeWakeKeywords('小智'), 'x iǎo zh ì @小智');
   });

@@ -41,6 +41,9 @@ void main() {
       ),
     ];
     expect(answerTodayAgenda('今天有什么日程', events), '今天有1条日程。15点00分 开会');
+    expect(answerTodayAgenda('今天有什么日程？', events), '今天有1条日程。15点00分 开会');
+    expect(answerTodayAgenda('今天的日程有哪些', events), '今天有1条日程。15点00分 开会');
+    expect(answerTodayAgenda('看看今天的日程', events), '今天有1条日程。15点00分 开会');
     expect(answerTodayAgenda('今天有什么日程', const []), '今天没有日程。');
     expect(answerTodayAgenda('添加日程 开会', events), isNull);
     expect(answerTodayAgenda('明天有什么安排', events), isNull);

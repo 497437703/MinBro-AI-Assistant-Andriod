@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/ui/assistant_tab.dart';
+import 'package:tablet_clock/assistant/ui/settings_screen.dart';
 import 'package:tablet_clock/ring/ring_screen.dart';
 import 'package:tablet_clock/state/clock_state.dart';
 import 'package:tablet_clock/tabs/alarm/alarm_tab.dart';
@@ -75,6 +76,15 @@ class _ClockShellState extends State<ClockShell> {
                   _TabBar(
                     index: state.tabIndex,
                     onSelect: state.selectTab,
+                    onSettings: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AssistantSettingsScreen(
+                            assistant: state.assistant,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -101,10 +111,15 @@ class _ClockShellState extends State<ClockShell> {
 }
 
 class _TabBar extends StatelessWidget {
-  const _TabBar({required this.index, required this.onSelect});
+  const _TabBar({
+    required this.index,
+    required this.onSelect,
+    required this.onSettings,
+  });
 
   final int index;
   final ValueChanged<int> onSelect;
+  final VoidCallback onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +141,15 @@ class _TabBar extends StatelessWidget {
                 onTap: () => onSelect(i),
               ),
             ),
+          Expanded(
+            child: _TabButton(
+              key: const ValueKey('assistant-settings'),
+              icon: Icons.settings,
+              label: '设置',
+              selected: false,
+              onTap: onSettings,
+            ),
+          ),
         ],
       ),
     );
