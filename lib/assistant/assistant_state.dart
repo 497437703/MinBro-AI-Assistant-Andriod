@@ -50,7 +50,7 @@ class AssistantState extends ChangeNotifier {
 
   TalkPhase phase = TalkPhase.idle;
   FaceMood mood = FaceMood.calm;
-  String statusLine = '可以说唤醒词，或点麦克风开始对话';
+  String statusLine = '请说唤醒词开始对话';
   bool conversationOpen = false;
   WeatherNow? weatherNow;
   bool weatherFailed = false;
@@ -140,7 +140,7 @@ class AssistantState extends ChangeNotifier {
       await _maybeStartWake();
     } catch (_) {
       wakeReady = false;
-      statusLine = '可以说唤醒词失败时，请点麦克风或打字';
+      statusLine = '唤醒未能启动，请点麦克风说话';
       notifyListeners();
     }
   }
@@ -228,7 +228,7 @@ class AssistantState extends ChangeNotifier {
       encoded: encodeWakeKeywords(prefs.wakePhrase),
     );
     wakeReady = true;
-    statusLine = '可以说「${prefs.wakePhrase}」，或点麦克风开始对话';
+    statusLine = '请说「${prefs.wakePhrase}」开始对话';
     notifyListeners();
   }
 
@@ -255,7 +255,7 @@ class AssistantState extends ChangeNotifier {
     conversationOpen = false;
     phase = TalkPhase.idle;
     mood = FaceMood.calm;
-    statusLine = wakeReady ? '可以说「${prefs.wakePhrase}」' : '点按输入';
+    statusLine = wakeReady ? '请说「${prefs.wakePhrase}」' : '请说唤醒词';
     notifyListeners();
     await voice.stop();
     await _maybeStartWake();
@@ -346,7 +346,7 @@ class AssistantState extends ChangeNotifier {
       }
       phase = TalkPhase.idle;
       mood = FaceMood.calm;
-      statusLine = wakeReady ? '可以说「${prefs.wakePhrase}」' : '点按输入';
+      statusLine = wakeReady ? '请说「${prefs.wakePhrase}」' : '请说唤醒词';
     } catch (error) {
       lastError = error.toString();
       phase = TalkPhase.idle;

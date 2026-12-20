@@ -39,10 +39,29 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    expect(find.byKey(const ValueKey('assistant-input')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-input')), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byKey(const ValueKey('assistant-mic')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-settings')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-weather-city')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-album')), findsOneWidget);
+    final albumBox = tester.getSize(find.byKey(const ValueKey('assistant-album')));
+    expect(albumBox.width, albumBox.height);
+    expect(albumBox.width, inInclusiveRange(240, 400));
+    expect(albumBox.width, lessThan(tester.view.physicalSize.height * 0.9));
+    final images = tester.widgetList<Image>(
+      find.descendant(
+        of: find.byKey(const ValueKey('assistant-album')),
+        matching: find.byType(Image),
+      ),
+    );
+    expect(images, isNotEmpty);
+    for (final image in images) {
+      expect(image.fit, BoxFit.cover);
+    }
+    expect(find.byKey(const ValueKey('assistant-today-agenda')), findsOneWidget);
+    expect(find.text('今日日程'), findsWidgets);
+    expect(find.text('没有日程'), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-tutor')), findsNothing);
     expect(find.text('按住说话'), findsNothing);
     expect(find.text('家教'), findsNothing);

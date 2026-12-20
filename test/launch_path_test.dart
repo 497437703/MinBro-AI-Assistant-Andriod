@@ -40,6 +40,14 @@ void main() {
     expect(album, contains("'/照片/全家福'"));
     expect(album, contains('assets/album/family.jpg'));
 
+    final frame = File('lib/assistant/ui/circular_album.dart').readAsStringSync();
+    expect(frame, contains('BoxFit.cover'));
+    expect(frame, contains('ClipOval'));
+    expect(frame, isNot(contains('BoxFit.fill')));
+    expect(frame, isNot(contains('BoxFit.fitWidth')));
+    expect(frame, isNot(contains('BoxFit.fitHeight')));
+    expect(frame, isNot(contains('cacheHeight:')));
+
     final civil = File('lib/assistant/civil_time.dart').readAsStringSync();
     expect(civil, contains('时间同步中'));
     expect(civil, contains('isPlausibleCivil'));
@@ -68,10 +76,18 @@ void main() {
     expect(tab, contains('addPostFrameCallback'));
     expect(tab, contains('bootstrapAfterFirstFrame'));
     expect(tab, contains('CircularAlbum'));
-    expect(tab, contains('clamp(112.0, 156.0)'));
+    expect(tab, contains('box.maxHeight * 0.62'));
+    expect(tab, contains('400.0'));
+    expect(tab, contains('今日日程'));
+    expect(tab, contains('flex: 2'));
+    expect(tab, contains('flex: 1'));
+    expect(tab, isNot(contains('clamp(112.0, 156.0)')));
     expect(tab, isNot(contains('CharacterFace')));
     expect(tab, isNot(contains('onLongPressStart')));
     expect(tab, isNot(contains('beginHoldTalk')));
+    expect(tab, isNot(contains('assistant-input')));
+    expect(tab, isNot(contains('也可以打字')));
+    expect(tab, contains('assistant-mic'));
 
     final state = File('lib/assistant/assistant_state.dart').readAsStringSync();
     expect(state, contains('startWake'));

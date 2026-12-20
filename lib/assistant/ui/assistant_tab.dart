@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/assistant_state.dart';
+import 'package:tablet_clock/assistant/calendar_command.dart';
 import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/assistant/models.dart';
 import 'package:tablet_clock/assistant/ui/circular_album.dart';
@@ -9,9 +11,9 @@ import 'package:tablet_clock/assistant/ui/settings_screen.dart';
 import 'package:tablet_clock/native/alarm_bridge.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Landscape kiosk home: compact circular photo album, live device clock,
-/// weather city, one input row. Settings is a small gear at the bottom-right.
-/// 家教 and 物联 are not here.
+/// Landscape kiosk home: left ~2/3 circular album + live clock, right 1/3
+/// 今日日程. Speak the wake word, then talk — no text field.
+/// Settings is a small gear at the bottom-right. 家教 and 物联 are not here.
 class AssistantTab extends StatefulWidget {
   const AssistantTab({
     super.key,
@@ -32,7 +34,6 @@ class AssistantTab extends StatefulWidget {
 
 class _AssistantTabState extends State<AssistantTab> {
   Timer? _tick;
-  final _input = TextEditingController();
   final _civil = CivilClock();
   DateTime _now = DateTime.now();
 
@@ -59,7 +60,6 @@ class _AssistantTabState extends State<AssistantTab> {
   void dispose() {
     _tick?.cancel();
     widget.assistant.removeListener(_onChange);
-    _input.dispose();
     super.dispose();
   }
 
@@ -92,12 +92,6 @@ class _AssistantTabState extends State<AssistantTab> {
 
   void _onChange() {
     if (mounted) setState(() {});
-  }
-
-  Future<void> _sendField() async {
-    final text = _input.text;
-    _input.clear();
-    await widget.assistant.submitUserText(text);
   }
 
   Future<void> _openSettings() async {
@@ -146,6 +140,161 @@ class _AssistantTabState extends State<AssistantTab> {
     await widget.assistant.setWeatherCity(city.isEmpty ? '北京' : city);
   }
 
+  Widget _clockBlock(AssistantState assistant, ChatTurn? last) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          formatCivilTime(_displayNow()),
+          key: const ValueKey('assistant-time'),
+          style: const TextStyle(
+            fontSize: 108,
+            height: 0.95,
+            fontWeight: FontWeight.w300,
+            letterSpacing: -3,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          formatCivilDate(_displayNow()),
+          key: const ValueKey('assistant-date'),
+          style: const TextStyle(
+            color: ClockColors.secondary,
+            fontSize: 26,
+          ),
+        ),
+        const SizedBox(height: 10),
+        InkWell(
+          key: const ValueKey('assistant-weather-city'),
+          onTap: _editCity,
+          child: Text(
+            _weatherChip(),
+            style: const TextStyle(
+              color: ClockColors.orange,
+              fontSize: 18,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: 420,
+          child: Text(
+            last == null ? assistant.statusLine : last.text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: ClockColors.secondary,
+              fontSize: 18,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: 420,
+          child: Text(
+            assistant.albumStatus,
+            key: const ValueKey('assistant-album-status'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: ClockColors.secondary,
+              fontSize: 14,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              key: const ValueKey('assistant-mic'),
+              tooltip: assistant.conversationOpen ? '结束对话' : '开始对话',
+              onPressed: assistant.toggleConversation,
+              iconSize: 32,
+              icon: Icon(
+                assistant.conversationOpen ? Icons.mic : Icons.mic_none,
+                color: assistant.phase == TalkPhase.listening
+                    ? ClockColors.orange
+                    : ClockColors.secondary,
+              ),
+            ),
+            IconButton(
+              tooltip: '新对话',
+              onPressed: assistant.newConversation,
+              iconSize: 32,
+              icon: const Icon(
+                Icons.add_comment_outlined,
+                color: ClockColors.secondary,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _agendaPane(AssistantState assistant) {
+    final events = List<AgendaEvent>.from(assistant.todayEvents)
+      ..sort((a, b) => a.start.compareTo(b.start));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: ClockColors.surface,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '今日日程',
+              key: ValueKey('assistant-today-agenda'),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: events.isEmpty
+                  ? const Text(
+                      '没有日程',
+                      style: TextStyle(
+                        color: ClockColors.secondary,
+                        fontSize: 16,
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: EdgeInsets.zero,
+                      itemCount: events.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final event = events[index];
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              formatAgendaTime(event.start),
+                              style: const TextStyle(
+                                color: ClockColors.orange,
+                                fontSize: 16,
+                              ),
+                            ),
+                            Text(
+                              event.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 16),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   String _weatherChip() {
     final city = widget.assistant.prefs.weatherCity.trim().isEmpty
         ? '北京'
@@ -172,148 +321,48 @@ class _AssistantTabState extends State<AssistantTab> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, box) {
-                    final album = (box.maxHeight * 0.34).clamp(112.0, 156.0);
+                    final widthCap = box.maxWidth * 2 / 3 - 48;
+                    final cap = math.min(
+                      box.maxHeight,
+                      math.min(400.0, widthCap),
+                    );
+                    final floor = math.min(240.0, cap);
+                    final side = (box.maxHeight * 0.62).clamp(floor, cap);
                     return Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        CircularAlbum(
-                          photos: assistant.albumPhotos,
-                          size: album,
-                        ),
-                        const SizedBox(width: 28),
                         Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    formatCivilTime(_displayNow()),
-                                    key: const ValueKey('assistant-time'),
-                                    style: const TextStyle(
-                                      fontSize: 108,
-                                      height: 0.95,
-                                      fontWeight: FontWeight.w300,
-                                      letterSpacing: -3,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    formatCivilDate(_displayNow()),
-                                    key: const ValueKey('assistant-date'),
-                                    style: const TextStyle(
-                                      color: ClockColors.secondary,
-                                      fontSize: 26,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  InkWell(
-                                    key: const ValueKey('assistant-weather-city'),
-                                    onTap: _editCity,
-                                    child: Text(
-                                      _weatherChip(),
-                                      style: const TextStyle(
-                                        color: ClockColors.orange,
-                                        fontSize: 18,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  SizedBox(
-                                    width: 520,
-                                    child: Text(
-                                      last == null
-                                          ? assistant.statusLine
-                                          : last.text,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: ClockColors.secondary,
-                                        fontSize: 18,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  SizedBox(
-                                    width: 520,
-                                    child: Text(
-                                      assistant.albumStatus,
-                                      key: const ValueKey('assistant-album-status'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: ClockColors.secondary,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                          flex: 2,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              CircularAlbum(
+                                photos: assistant.albumPhotos,
+                                size: side,
                               ),
-                            ),
+                              const SizedBox(width: 24),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: _clockBlock(assistant, last),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 1,
+                          child: _agendaPane(assistant),
                         ),
                       ],
                     );
                   },
                 ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: assistant.conversationOpen ? '结束对话' : '开始对话',
-                    onPressed: assistant.toggleConversation,
-                    iconSize: 32,
-                    icon: Icon(
-                      assistant.conversationOpen ? Icons.mic : Icons.mic_none,
-                      color: assistant.phase == TalkPhase.listening
-                          ? ClockColors.orange
-                          : ClockColors.secondary,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '新对话',
-                    onPressed: assistant.newConversation,
-                    iconSize: 32,
-                    icon: const Icon(
-                      Icons.add_comment_outlined,
-                      color: ClockColors.secondary,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('assistant-input'),
-                      controller: _input,
-                      onSubmitted: (_) => _sendField(),
-                      style: const TextStyle(color: ClockColors.text, fontSize: 18),
-                      decoration: InputDecoration(
-                        hintText: assistant.conversationOpen
-                            ? '正在听，也可以打字'
-                            : '输入要说的话，或说唤醒词',
-                        hintStyle: const TextStyle(color: ClockColors.secondary),
-                        filled: true,
-                        fillColor: ClockColors.surface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(28),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 14,
-                        ),
-                        suffixIcon: IconButton(
-                          onPressed: _sendField,
-                          icon: const Icon(Icons.send, color: ClockColors.orange),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
               ),
             ],
           ),

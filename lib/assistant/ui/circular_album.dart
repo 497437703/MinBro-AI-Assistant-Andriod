@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/album.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Compact circular auto-scrolling photo frame for the assistant home.
+/// Circular auto-scrolling photo frame for the assistant home.
+/// Photos fill the circle with [BoxFit.cover] — never stretched.
 class CircularAlbum extends StatefulWidget {
   const CircularAlbum({
     super.key,
@@ -78,36 +79,44 @@ class _CircularAlbumState extends State<CircularAlbum> {
         ),
         child: Padding(
           padding: const EdgeInsets.all(4),
-          child: ClipOval(child: child),
+          child: ClipOval(
+            clipBehavior: Clip.antiAlias,
+            child: child,
+          ),
         ),
       ),
     );
   }
 
   Widget _image(AlbumPhoto photo) {
+    final dpr = MediaQuery.maybeOf(context)?.devicePixelRatio ?? 2.0;
+    // Decode at display pixel width only. Forcing a square decode size
+    // squeezed the 1920×1280 family photo.
+    final decodeWidth = (widget.size * dpr).round().clamp(128, 1024);
+    Image image;
     if (photo.bytes != null && photo.bytes!.isNotEmpty) {
-      return Image.memory(
+      image = Image.memory(
         photo.bytes!,
         fit: BoxFit.cover,
-        width: widget.size,
-        height: widget.size,
+        alignment: Alignment.center,
         gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+      );
+    } else {
+      image = Image.asset(
+        photo.asset ?? kDefaultAlbumAsset,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        cacheWidth: decodeWidth,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => const ColoredBox(
+          color: ClockColors.surface,
+          child: Icon(Icons.photo, color: ClockColors.orange, size: 56),
+        ),
       );
     }
-    final side = widget.size.round().clamp(64, 512);
-    return Image.asset(
-      photo.asset ?? kDefaultAlbumAsset,
-      fit: BoxFit.cover,
-      width: widget.size,
-      height: widget.size,
-      cacheWidth: side,
-      cacheHeight: side,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => const ColoredBox(
-        color: ClockColors.surface,
-        child: Icon(Icons.photo, color: ClockColors.orange, size: 40),
-      ),
-    );
+    return SizedBox.expand(child: image);
   }
 
   @override
