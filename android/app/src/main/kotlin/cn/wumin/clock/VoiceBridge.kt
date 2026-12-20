@@ -214,7 +214,6 @@ class VoiceBridge(
             existing != null &&
             existing.recordingState == AudioRecord.RECORDSTATE_RECORDING
         ) {
-            micRetries = 0
             channel.invokeMethod("onRecordingStarted", null)
             return
         }
@@ -224,7 +223,6 @@ class VoiceBridge(
             scheduleMicRetry()
             return
         }
-        micRetries = 0
         recorder = opened.first
         micGen += 1
         val gen = micGen
@@ -233,6 +231,7 @@ class VoiceBridge(
         channel.invokeMethod("onRecordingStarted", null)
         val thread = Thread({
             val buf = ShortArray(rate / 10)
+            var heard = false
             while (gen == micGen) {
                 val n = try {
                     rec.read(buf, 0, buf.size)
@@ -245,6 +244,12 @@ class VoiceBridge(
                     return@Thread
                 }
                 if (n == 0) continue
+                if (!heard) {
+                    heard = true
+                    main.post {
+                        if (gen == micGen) micRetries = 0
+                    }
+                }
                 sendPcm(downsample(buf, n, rate))
             }
         }, "clock-mic")
@@ -351,12 +356,11 @@ class VoiceBridge(
             channel.invokeMethod("onStatus", "需要麦克风权限才能唤醒或说话")
             return
         }
+        micRetries += 1
         if (micRetries >= 3) {
-            micRetries = 0
             channel.invokeMethod("onStatus", "无法打开麦克风")
             return
         }
-        micRetries += 1
         val gen = sessionGen
         val delay = 400L * micRetries
         channel.invokeMethod("onStatus", "正在打开麦克风")
