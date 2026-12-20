@@ -6,6 +6,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
@@ -48,6 +49,11 @@ object SherpaVoice {
     private var mode = Mode.IDLE
 
     private var keywords = "x iǎo zh ì @小智"
+    private var lastPartial = ""
+    private var lastPartialAt = 0L
+
+    /** Commit dictation after this much quiet time, even if sherpa endpoint does not fire. */
+    private const val silenceCommitMs = 900L
     private var onWake: (() -> Unit)? = null
     private var onSpeech: ((String, Boolean) -> Unit)? = null
     private var onStatus: ((String) -> Unit)? = null
@@ -80,15 +86,15 @@ object SherpaVoice {
         onWake: () -> Unit,
         onStatus: (String) -> Unit,
     ): Boolean {
-        if (!ensureKws(context)) return false
-        this.keywords = encodedKeywords.ifBlank { "x iǎo zh ì @小智" }
         this.onWake = onWake
         this.onStatus = onStatus
         this.onSpeech = null
+        if (!ensureKws(context)) return false
+        this.keywords = encodedKeywords.ifBlank { "x iǎo zh ì @小智" }
         mode = Mode.WAKE
+        lastPartial = ""
         rebuildStreams()
-        startMic(context)
-        return true
+        return startMic(context)
     }
 
     @Synchronized
@@ -97,14 +103,15 @@ object SherpaVoice {
         onSpeech: (String, Boolean) -> Unit,
         onStatus: (String) -> Unit,
     ): Boolean {
-        if (!ensureAsr(context)) return false
         this.onSpeech = onSpeech
         this.onStatus = onStatus
         this.onWake = null
+        if (!ensureAsr(context)) return false
         mode = Mode.CONVERSE
+        lastPartial = ""
+        lastPartialAt = 0L
         rebuildStreams()
-        startMic(context)
-        return true
+        return startMic(context)
     }
 
     @Synchronized
@@ -235,36 +242,65 @@ object SherpaVoice {
         asrStream = asr?.createStream()
     }
 
-    private fun startMic(context: Context) {
-        if (running && recorder != null) return
+    private fun startMic(context: Context): Boolean {
+        val existing = recorder
+        if (running && existing != null &&
+            existing.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        ) {
+            return true
+        }
         val sampleRate = 16000
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
+        if (minBuf <= 0) {
+            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
+            return false
+        }
         val buf = (minBuf * 2).coerceAtLeast(sampleRate / 5 * 2)
-        val rec = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            buf,
-        )
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                buf,
+            )
+        } catch (_: Throwable) {
+            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
+            return false
+        }
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             rec.release()
             onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
-            return
+            return false
         }
         recorder = rec
         running = true
-        rec.startRecording()
+        try {
+            rec.startRecording()
+        } catch (_: Throwable) {
+            running = false
+            rec.release()
+            recorder = null
+            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
+            return false
+        }
+        if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            running = false
+            rec.release()
+            recorder = null
+            onStatus?.let { cb -> main.post { cb("无法打开麦克风") } }
+            return false
+        }
         Thread({ loop(sampleRate) }, "clock-sherpa").apply { isDaemon = true }.start()
+        return true
     }
 
     private fun loop(sampleRate: Int) {
         val shortBuf = ShortArray(sampleRate / 10)
-        var lastPartial = ""
         while (running) {
             val rec = recorder ?: break
             val n = rec.read(shortBuf, 0, shortBuf.size)
@@ -292,14 +328,21 @@ object SherpaVoice {
                         recognizer.decode(stream)
                     }
                     val text = recognizer.getResult(stream).text.trim()
+                    val now = SystemClock.elapsedRealtime()
                     if (text.isNotEmpty() && text != lastPartial) {
                         lastPartial = text
+                        lastPartialAt = now
                         main.post { onSpeech?.invoke(text, false) }
                     }
-                    if (recognizer.isEndpoint(stream)) {
-                        val finalText = recognizer.getResult(stream).text.trim()
+                    val endpoint = recognizer.isEndpoint(stream)
+                    val quiet = lastPartial.isNotEmpty() &&
+                        lastPartialAt > 0L &&
+                        now - lastPartialAt >= silenceCommitMs
+                    if (endpoint || quiet) {
+                        val finalText = if (text.isNotEmpty()) text else lastPartial
                         recognizer.reset(stream)
                         lastPartial = ""
+                        lastPartialAt = 0L
                         if (finalText.isNotEmpty()) {
                             main.post { onSpeech?.invoke(finalText, true) }
                         }

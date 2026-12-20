@@ -39,6 +39,7 @@ void main() {
     final mainActivity =
         File('android/app/src/main/kotlin/cn/wumin/clock/MainActivity.kt').readAsStringSync();
     expect(mainActivity, contains('class MainActivity : FlutterFragmentActivity'));
+    expect(mainActivity, contains('onRequestPermissionsResult'));
     expect(mainActivity, isNot(contains('import io.flutter.embedding.android.FlutterActivity')));
     final ringActivity =
         File('android/app/src/main/kotlin/cn/wumin/clock/RingActivity.kt').readAsStringSync();
@@ -101,6 +102,7 @@ void main() {
         File('android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt').readAsStringSync();
     expect(sherpa, contains('loadLibrary'));
     expect(sherpa, contains('KeywordSpotter'));
+    expect(sherpa, contains('silenceCommitMs'));
     final wakeService =
         File('android/app/src/main/kotlin/cn/wumin/clock/WakeService.kt').readAsStringSync();
     expect(wakeService, contains('SherpaVoice'));
@@ -111,6 +113,8 @@ void main() {
     final tts = File('android/app/src/main/kotlin/cn/wumin/clock/ClockTts.kt').readAsStringSync();
     expect(tts, contains('TextToSpeech'));
     expect(tts, contains('STREAM_MUSIC'));
+    expect(tts, contains('playCue'));
+    expect(tts, contains('R.raw.chime'));
     expect(tts, isNot(contains('OnBackInvokedCallback')));
     final tab = File('lib/assistant/ui/assistant_tab.dart').readAsStringSync();
     expect(tab, contains('addPostFrameCallback'));
@@ -137,7 +141,10 @@ void main() {
     expect(state, contains('bootstrapAfterFirstFrame'));
     expect(state, contains('Duration(seconds: 2)'));
     expect(state, contains('voice.speak'));
-    expect(state, contains("voice.speak('我在')"));
+    expect(state, contains("voice.speak('我在'"));
+    expect(state, contains('onRecordingStarted'));
+    expect(state, contains('synthesizeVolcTts'));
+    expect(state, contains('answerClock'));
     expect(state, isNot(contains('SherpaVoice')));
     expect(state, isNot(contains('beginHoldTalk')));
 
@@ -145,7 +152,9 @@ void main() {
       'android/app/src/main/kotlin/cn/wumin/clock/VoiceBridge.kt',
     ).readAsStringSync();
     expect(kotlin, contains('startWake'));
-    expect(kotlin, contains('SpeechRecognizer'));
+    expect(kotlin, contains('onRequestPermissionsResult'));
+    expect(kotlin, contains('scheduleRestart'));
+    expect(kotlin, isNot(contains('SpeechRecognizer')));
     expect(kotlin, contains('WakeIpc'));
     expect(kotlin, contains('ClockTts'));
     expect(kotlin, contains('setClassName'));

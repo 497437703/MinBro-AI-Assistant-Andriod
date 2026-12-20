@@ -11,11 +11,13 @@ import 'package:tablet_clock/assistant/dify_client.dart';
 import 'package:tablet_clock/assistant/home_assistant.dart';
 import 'package:tablet_clock/assistant/home_command.dart';
 import 'package:tablet_clock/assistant/knowledge_store.dart';
+import 'package:tablet_clock/assistant/local_voice.dart';
 import 'package:tablet_clock/assistant/models.dart';
 import 'package:tablet_clock/assistant/openai_client.dart';
 import 'package:tablet_clock/assistant/session_store.dart';
 import 'package:tablet_clock/assistant/tutor.dart';
 import 'package:tablet_clock/assistant/voice_bridge.dart';
+import 'package:tablet_clock/assistant/volc_tts.dart';
 import 'package:tablet_clock/assistant/wake_keywords.dart';
 import 'package:tablet_clock/assistant/weather.dart';
 import 'package:tablet_clock/assistant/xiaozhi_client.dart';
@@ -50,7 +52,7 @@ class AssistantState extends ChangeNotifier {
 
   TalkPhase phase = TalkPhase.idle;
   FaceMood mood = FaceMood.calm;
-  String statusLine = '请说唤醒词开始对话';
+  String statusLine = '时钟已就绪';
   bool conversationOpen = false;
   WeatherNow? weatherNow;
   bool weatherFailed = false;
@@ -127,6 +129,13 @@ class AssistantState extends ChangeNotifier {
       };
       voice.onStatus = (message) {
         statusLine = message;
+        notifyListeners();
+      };
+      voice.onRecordingStarted = () {
+        wakeReady = true;
+        if (!conversationOpen) {
+          statusLine = '请说「${prefs.wakePhrase}」开始对话';
+        }
         notifyListeners();
       };
       await refreshSidePanels();
@@ -226,17 +235,15 @@ class AssistantState extends ChangeNotifier {
     final available = await voice.isAvailable();
     if (!available) {
       wakeReady = false;
-      statusLine = '本机没有语音识别，时钟仍可用';
+      statusLine = '本机唤醒模型不可用，时钟仍可用';
       notifyListeners();
       return;
     }
+    // Prompt text is set only from onRecordingStarted, after the mic is open.
     await voice.startWake(
       prefs.wakePhrase,
       encoded: encodeWakeKeywords(prefs.wakePhrase),
     );
-    wakeReady = true;
-    statusLine = '请说「${prefs.wakePhrase}」开始对话';
-    notifyListeners();
   }
 
   Future<void> onWake() async {
@@ -246,9 +253,7 @@ class AssistantState extends ChangeNotifier {
     mood = FaceMood.listening;
     statusLine = '在听…说完即可，不用按着';
     notifyListeners();
-    await voice.stop();
-    await voice.speak('我在');
-    await voice.startConversation();
+    await _speakAndResume('我在', ack: true);
   }
 
   Future<void> toggleConversation() async {
@@ -263,7 +268,7 @@ class AssistantState extends ChangeNotifier {
     conversationOpen = false;
     phase = TalkPhase.idle;
     mood = FaceMood.calm;
-    statusLine = wakeReady ? '请说「${prefs.wakePhrase}」' : '请说唤醒词';
+    statusLine = '正在打开麦克风';
     notifyListeners();
     await voice.stopSpeak();
     await voice.stop();
@@ -344,19 +349,17 @@ class AssistantState extends ChangeNotifier {
       mood = FaceMood.speaking;
       statusLine = reply.length > 24 ? '${reply.substring(0, 24)}…' : reply;
       notifyListeners();
-      await voice.stop();
-      await voice.speak(reply);
+      await _speakAndResume(reply);
       if (conversationOpen) {
         phase = TalkPhase.listening;
         mood = FaceMood.listening;
         statusLine = '在听…继续说即可';
         notifyListeners();
-        await voice.startConversation();
         return;
       }
       phase = TalkPhase.idle;
       mood = FaceMood.calm;
-      statusLine = wakeReady ? '请说「${prefs.wakePhrase}」' : '请说唤醒词';
+      statusLine = '正在打开麦克风';
     } catch (error) {
       lastError = error.toString();
       phase = TalkPhase.idle;
@@ -389,16 +392,103 @@ class AssistantState extends ChangeNotifier {
       return '$verb ${matches.map((d) => d.name).join('、')}。';
     }
 
+    final listed = answerTodayAgenda(text, todayEvents);
+    if (listed != null) return listed;
+
     final agenda = parseAgendaCommand(text, now: wallNow);
     if (agenda != null) {
       return _applyAgenda(agenda);
     }
 
+    final clock = answerClock(text, wallNow);
+    if (clock != null) return clock;
+
+    final weatherLine = answerWeather(
+      text,
+      city: prefs.weatherCity,
+      weather: weatherNow,
+    );
+    if (weatherLine != null) return weatherLine;
+
+    if (prefs.doubaoReady) {
+      return _askDoubao(text, current.id);
+    }
+
     final backend = prefs.active;
     if (backend == null) {
-      throw Exception('还没有配置 AI 模型。打开设置 → AI模型 或 小智。');
+      throw Exception('还没有配置豆包。打开设置 → AI模型，填写 API Key 和接入点/模型。');
     }
     return _askBackend(backend, text, current.id);
+  }
+
+  Future<void> _speakAndResume(String text, {bool ack = false}) async {
+    await voice.stop();
+    try {
+      if (ack) {
+        await voice.speak('我在', timeoutMs: 3000);
+      } else {
+        await _speakReply(text);
+      }
+    } catch (_) {
+      await voice.speak('我在', timeoutMs: 2000);
+    }
+    if (!conversationOpen) return;
+    phase = TalkPhase.listening;
+    mood = FaceMood.listening;
+    notifyListeners();
+    await voice.startConversation();
+  }
+
+  Future<void> _speakReply(String text) async {
+    final key = prefs.doubaoApiKey.trim();
+    if (key.isNotEmpty) {
+      final audio = await synthesizeVolcTts(
+        apiKey: key,
+        text: text,
+        client: httpClient,
+      );
+      if (audio != null && audio.isNotEmpty) {
+        final played = await voice.playAudio(audio);
+        if (played) return;
+      }
+    }
+    await voice.speak(text, timeoutMs: 8000);
+  }
+
+  Future<String> _askDoubao(String text, String sessionId) async {
+    final endpoint = prefs.doubaoEndpoint.trim();
+    final key = prefs.doubaoApiKey.trim();
+    if (endpoint.isEmpty || key.isEmpty) {
+      throw Exception('还没有配置豆包。打开设置 → AI模型，填写 API Key 和接入点/模型。');
+    }
+    final client = _openAi.putIfAbsent(
+      'doubao:$endpoint',
+      () => OpenAiCompatClient(
+        apiKey: key,
+        baseUrl: BackendKind.doubao.defaultBaseUrl,
+        model: endpoint,
+        httpClient: httpClient,
+      ),
+    );
+    if (client.apiKey != key || client.model != endpoint) {
+      _openAi['doubao:$endpoint'] = OpenAiCompatClient(
+        apiKey: key,
+        baseUrl: BackendKind.doubao.defaultBaseUrl,
+        model: endpoint,
+        httpClient: httpClient,
+      );
+    }
+    final active = _openAi['doubao:$endpoint']!;
+    try {
+      return await active.send(
+        message: text,
+        sessionId: sessionId,
+        maxTokens: 300,
+        systemPrompt: '你是台历时钟里的语音助手。用简短口语中文回答，不要用 Markdown。',
+      );
+    } catch (_) {
+      throw Exception('豆包没有回复。请检查设置里的 API Key 和接入点/模型。');
+    }
   }
 
   Future<String> askTutor(String text) async {

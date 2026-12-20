@@ -95,6 +95,13 @@ void main() {
     expect(find.text('唤醒短语'), findsOneWidget);
     expect(find.text('网盘路径'), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-baidu-path')), findsOneWidget);
+    await tester.tap(find.text('AI模型'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('API Key'), findsOneWidget);
+    expect(find.text('接入点/模型'), findsOneWidget);
+    expect(find.byKey(const ValueKey('doubao-api-key')), findsOneWidget);
+    expect(find.byKey(const ValueKey('doubao-endpoint')), findsOneWidget);
     await tester.tap(find.text('物联'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

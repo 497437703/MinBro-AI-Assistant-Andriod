@@ -21,6 +21,8 @@ class AssistantPrefs {
     this.tutorPreference = 'auto',
     this.voiceLanguage = 'zh-CN',
     this.activeSessionId = '',
+    this.doubaoApiKey = '',
+    this.doubaoEndpoint = '',
     Map<String, String>? difyConversationIds,
   })  : backends = backends ?? <AssistantBackend>[],
         difyConversationIds = difyConversationIds ?? <String, String>{};
@@ -36,7 +38,16 @@ class AssistantPrefs {
   String tutorPreference;
   String voiceLanguage;
   String activeSessionId;
+
+  /// Volcengine Ark key. Stored on device only. Never log this value.
+  String doubaoApiKey;
+
+  /// Ark endpoint id, for example ep-xxxx. Not a secret by itself.
+  String doubaoEndpoint;
   final Map<String, String> difyConversationIds;
+
+  bool get doubaoReady =>
+      doubaoApiKey.trim().isNotEmpty && doubaoEndpoint.trim().isNotEmpty;
 
   HaSettings get ha => HaSettings(baseUrl: _trimSlash(haUrl), token: haToken.trim());
 
@@ -69,6 +80,8 @@ class AssistantPrefs {
         'tutorPreference': tutorPreference,
         'voiceLanguage': voiceLanguage,
         'activeSessionId': activeSessionId,
+        'doubaoApiKey': doubaoApiKey,
+        'doubaoEndpoint': doubaoEndpoint,
         'difyConversationIds': difyConversationIds,
       };
 
@@ -103,6 +116,8 @@ class AssistantPrefs {
       tutorPreference: json['tutorPreference'] as String? ?? 'auto',
       voiceLanguage: json['voiceLanguage'] as String? ?? 'zh-CN',
       activeSessionId: json['activeSessionId'] as String? ?? '',
+      doubaoApiKey: json['doubaoApiKey'] as String? ?? '',
+      doubaoEndpoint: json['doubaoEndpoint'] as String? ?? '',
       difyConversationIds: ids,
     );
   }

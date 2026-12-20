@@ -11,6 +11,9 @@ class VoiceBridge {
   void Function(String text, {required bool isFinal})? onSpeech;
   void Function(String message)? onStatus;
 
+  /// Fired only after the :wake process is actually recording.
+  VoidCallback? onRecordingStarted;
+
   void attach() {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -26,6 +29,8 @@ class VoiceBridge {
         case 'onStatus':
           final args = call.arguments;
           if (args is String) onStatus?.call(args);
+        case 'onRecordingStarted':
+          onRecordingStarted?.call();
       }
     });
   }
@@ -38,30 +43,51 @@ class VoiceBridge {
     }
   }
 
-  Future<void> startWake(String phrase, {String encoded = ''}) async {
+  /// Returns true only when the native side accepted the request.
+  /// The prompt 「请说小智」 waits for [onRecordingStarted], not this flag.
+  Future<bool> startWake(String phrase, {String encoded = ''}) async {
     try {
-      await _channel.invokeMethod<void>('startWake', {
-        'phrase': phrase,
-        'encoded': encoded,
+      return await _channel.invokeMethod<bool>('startWake', {
+            'phrase': phrase,
+            'encoded': encoded,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> startConversation() async {
+    try {
+      return await _channel.invokeMethod<bool>('startConversation') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// System TTS, or a short local cue when Chinese TTS is missing.
+  /// Completes when speech ends, the cue ends, or the native timeout fires.
+  Future<void> speak(String text, {int timeoutMs = 4000}) async {
+    try {
+      await _channel.invokeMethod<void>('speak', {
+        'text': text,
+        'timeoutMs': timeoutMs,
       });
     } catch (_) {
-      // Missing plugin, or this panel has no recognizer. Clock stays up.
+      // Clock stays up. Caller still starts dictation.
     }
   }
 
-  Future<void> startConversation() async {
+  /// Play synthesized mp3. False means the caller should use [speak].
+  Future<bool> playAudio(List<int> bytes, {int timeoutMs = 12000}) async {
     try {
-      await _channel.invokeMethod<void>('startConversation');
+      return await _channel.invokeMethod<bool>('playAudio', {
+            'bytes': bytes,
+            'timeoutMs': timeoutMs,
+          }) ??
+          false;
     } catch (_) {
-      // ignore
-    }
-  }
-
-  Future<void> speak(String text) async {
-    try {
-      await _channel.invokeMethod<void>('speak', {'text': text});
-    } catch (_) {
-      // No TTS on this panel. Clock stays up.
+      return false;
     }
   }
 

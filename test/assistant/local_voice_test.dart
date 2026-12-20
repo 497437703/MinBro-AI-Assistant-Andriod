@@ -1,0 +1,57 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tablet_clock/assistant/local_voice.dart';
+import 'package:tablet_clock/assistant/models.dart';
+import 'package:tablet_clock/assistant/volc_tts.dart';
+
+void main() {
+  final now = DateTime(2026, 12, 20, 15, 4);
+
+  test('clock and date stay on device', () {
+    expect(answerClock('现在几点', now), '现在是15点4分');
+    expect(answerClock('今天几号', now), '今天是12月20日，星期日');
+    expect(answerClock('打开灯', now), isNull);
+  });
+
+  test('weather stays on device', () {
+    final weather = WeatherNow(
+      query: '北京',
+      place: '北京',
+      temperatureC: 3,
+      weatherCode: 0,
+      fetchedAt: now,
+    );
+    expect(
+      answerWeather('今天天气怎么样', city: '北京', weather: weather),
+      '北京现在3度，${weather.summary}。',
+    );
+    expect(answerWeather('现在几点', city: '北京', weather: weather), isNull);
+    expect(answerWeather('天气', city: '北京'), '北京的天气暂时没有。');
+  });
+
+  test('today agenda is listed without a model', () {
+    final events = [
+      AgendaEvent(
+        id: '1',
+        title: '开会',
+        start: DateTime(2026, 12, 20, 15, 0),
+      ),
+    ];
+    expect(answerTodayAgenda('今天有什么日程', events), '今天有1条日程。15点00分 开会');
+    expect(answerTodayAgenda('今天有什么日程', const []), '今天没有日程。');
+    expect(answerTodayAgenda('添加日程 开会', events), isNull);
+  });
+
+  test('volc tts stream joins audio and drops empty lines', () {
+    final payload = [
+      jsonEncode({'code': 0, 'data': base64Encode([1, 2, 3])}),
+      jsonEncode({'code': 0, 'data': base64Encode([4])}),
+      jsonEncode({'code': 20000000, 'message': 'OK', 'data': null}),
+    ].join('\n');
+    expect(decodeVolcTtsStream(payload), [1, 2, 3, 4]);
+    expect(decodeVolcTtsStream('{"code":3001,"message":"fail"}'), isNull);
+    expect(kVolcTtsUrl, contains('openspeech.bytedance.com'));
+    expect(kVolcTtsResource, 'seed-tts-2.0');
+  });
+}

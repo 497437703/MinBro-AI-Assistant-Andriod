@@ -20,8 +20,8 @@
 
 - 唤醒词（设置 → 通用；首帧之后才听。没有系统识别器时用打包的 sherpa-onnx）
 - 对话会话（唤醒后一直听，可语音建/改/删今日日程）
-- AI模型：Dify、MiniMax、ChatGPT、豆包、Gemini（HTTP）
-- 小智 WebSocket 单独一栏
+- AI模型：语音提问默认走豆包（火山方舟 HTTP）。设置 → AI模型 里填写 **API Key** 和 **接入点/模型**，Key 不写进安装包。回复用豆包语音合成读出来；没有中文系统语音时先响一声再继续听。时钟、天气、今日日程在本机回答。
+- 小智 WebSocket 仍是可选栏，不是默认
 - 物联控制：Home Assistant 灯、窗帘、空气净化器、热水器、插座、空调（不登录小米/海尔云）。家居设备仓库：[MinBro-Smart-Home](https://github.com/497437703/MinBro-Smart-Home)
 - 天气（Open-Meteo，默认北京）和今日日程
 

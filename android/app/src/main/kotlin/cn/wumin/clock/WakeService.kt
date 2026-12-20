@@ -69,7 +69,11 @@ class WakeService : Service() {
         } catch (_: Throwable) {
             false
         }
-        if (!ok) sendStatus("本机唤醒未能启动，时钟仍可用")
+        if (ok) {
+            send(WakeIpc.MSG_ON_RECORDING, Bundle())
+        } else {
+            sendStatus("本机唤醒未能启动，时钟仍可用")
+        }
     }
 
     private fun startConverse() {
@@ -90,7 +94,11 @@ class WakeService : Service() {
         } catch (_: Throwable) {
             false
         }
-        if (!ok) sendStatus("本机听写未能启动，时钟仍可用")
+        if (ok) {
+            send(WakeIpc.MSG_ON_RECORDING, Bundle())
+        } else {
+            sendStatus("本机听写未能启动，时钟仍可用")
+        }
     }
 
     private fun sendStatus(status: String) {

@@ -26,6 +26,15 @@ class MainActivity : FlutterFragmentActivity() {
         voiceChannel.setMethodCallHandler { call, result -> bridge.handle(call, result) }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        voice?.onRequestPermissionsResult(requestCode, grantResults)
+    }
+
     override fun onResume() {
         super.onResume()
         AppForeground.resumed = true
