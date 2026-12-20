@@ -1,0 +1,61 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('Android 8.1 packaging, Impeller off, both ABIs, clock package', () {
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(gradle, contains('applicationId = "cn.wumin.clock"'));
+    expect(gradle, contains('minSdk = 24'));
+    expect(gradle, contains('targetSdk = 28'));
+    expect(gradle, contains('armeabi-v7a'));
+    expect(gradle, contains('arm64-v8a'));
+    expect(gradle, contains('useLegacyPackaging = true'));
+    expect(gradle, isNot(contains('x86_64')));
+
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('io.flutter.embedding.android.EnableImpeller'));
+    expect(manifest, contains('android:value="false"'));
+    expect(manifest, contains('android:extractNativeLibs="true"'));
+    expect(manifest, contains('android:label="时钟"'));
+    expect(manifest, contains('sensorLandscape'));
+    expect(manifest, contains('.AlarmReceiver'));
+    expect(manifest, contains('BOOT_COMPLETED'));
+    expect(manifest, isNot(contains('SCHEDULE_EXACT_ALARM')));
+
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, isNot(contains('sherpa')));
+    expect(pubspec, isNot(contains('opus')));
+    expect(pubspec, isNot(contains('flutter_pcm_player')));
+    expect(pubspec, isNot(contains('flutter_blue_plus')));
+    expect(pubspec, contains('NotoSansSC'));
+  });
+
+  test('main() does not init audio or mic before runApp', () {
+    final main = File('lib/main.dart').readAsStringSync();
+    expect(main, contains('runApp'));
+    final before = main.split('runApp').first;
+    expect(before, isNot(contains('MediaPlayer')));
+    expect(before, isNot(contains('AudioPlayer')));
+    expect(before, isNot(contains('AudioTrack')));
+    expect(before, isNot(contains('requestMicrophonePermission')));
+    expect(before, isNot(contains('flutter_pcm_player')));
+    expect(before, isNot(contains('opus')));
+    expect(main, contains('immersiveSticky'));
+  });
+
+  test('native ring uses MediaPlayer and setAlarmClock', () {
+    final scheduler = File(
+      'android/app/src/main/kotlin/cn/wumin/clock/AlarmScheduler.kt',
+    ).readAsStringSync();
+    expect(scheduler, contains('setAlarmClock'));
+    expect(scheduler, contains('TimeZone.getDefault()'));
+    expect(scheduler, isNot(contains('Asia/Shanghai')));
+
+    final player = File(
+      'android/app/src/main/kotlin/cn/wumin/clock/RingPlayer.kt',
+    ).readAsStringSync();
+    expect(player, contains('MediaPlayer'));
+    expect(player, isNot(contains('AudioTrack')));
+  });
+}
