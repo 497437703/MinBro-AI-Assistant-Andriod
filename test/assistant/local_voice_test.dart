@@ -49,6 +49,37 @@ void main() {
     expect(answerTodayAgenda('明天有什么安排', events), isNull);
   });
 
+  test('today agenda uses the device day, including overnight and all-day', () {
+    final today = DateTime(2026, 12, 21, 9);
+    final point = AgendaEvent(
+      id: '1',
+      title: '开会',
+      start: DateTime(2026, 12, 21, 15),
+    );
+    final overnight = AgendaEvent(
+      id: '2',
+      title: '夜班',
+      start: DateTime(2026, 12, 20, 22),
+      end: DateTime(2026, 12, 21, 6),
+    );
+    final allDay = AgendaEvent(
+      id: '3',
+      title: '全天',
+      start: DateTime(2026, 12, 21),
+      end: DateTime(2026, 12, 22),
+    );
+    final tomorrow = AgendaEvent(
+      id: '4',
+      title: '明天',
+      start: DateTime(2026, 12, 22, 9),
+    );
+    expect(agendaCoversLocalDay(point, today), isTrue);
+    expect(agendaCoversLocalDay(overnight, today), isTrue);
+    expect(agendaCoversLocalDay(allDay, today), isTrue);
+    expect(agendaCoversLocalDay(tomorrow, today), isFalse);
+    expect(agendaCoversLocalDay(overnight, DateTime(2026, 12, 22, 1)), isFalse);
+  });
+
   test('volc tts stream joins audio and drops empty lines', () {
     final payload = [
       jsonEncode({'code': 0, 'data': base64Encode([1, 2, 3])}),

@@ -233,9 +233,14 @@ class VoiceBridge(
                 val n = try {
                     rec.read(buf, 0, buf.size)
                 } catch (_: Throwable) {
-                    break
+                    failMic(gen)
+                    return@Thread
                 }
-                if (n <= 0) continue
+                if (n < 0) {
+                    failMic(gen)
+                    return@Thread
+                }
+                if (n == 0) continue
                 sendPcm(downsample(buf, n, rate))
             }
         }, "clock-mic")
@@ -324,6 +329,17 @@ class VoiceBridge(
             msg.replyTo = fromWake
             remote.send(msg)
         } catch (_: Exception) {
+        }
+    }
+
+    /** Reader died. Drop the recorder so the next start opens a new one. */
+    private fun failMic(gen: Int) {
+        main.post {
+            if (gen != micGen) return@post
+            releaseMic()
+            if (mode != Mode.IDLE) {
+                channel.invokeMethod("onStatus", "无法打开麦克风")
+            }
         }
     }
 

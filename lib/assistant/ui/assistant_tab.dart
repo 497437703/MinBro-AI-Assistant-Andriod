@@ -369,7 +369,7 @@ class _AssistantTabState extends State<AssistantTab> {
 
 Future<void> _addTodayEvent(BuildContext context, AssistantState assistant) async {
   final title = TextEditingController();
-  var when = assistant.wallNow;
+  var when = DateTime.now();
   final added = await showDialog<bool>(
     context: context,
     builder: (context) {

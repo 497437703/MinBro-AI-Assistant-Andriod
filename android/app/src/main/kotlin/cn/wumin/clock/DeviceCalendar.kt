@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * Reads today's events from the on-device calendar. No account login and
@@ -68,10 +69,18 @@ object DeviceCalendar {
     }
 
     private fun grantedPayload(activity: Activity): Map<String, Any> {
-        return mapOf("granted" to true, "events" to queryToday(activity))
+        return queryToday(activity)
     }
 
-    private fun queryToday(activity: Activity): List<Map<String, Any>> {
+    private fun failed(): Map<String, Any> {
+        return mapOf(
+            "granted" to true,
+            "ok" to false,
+            "events" to emptyList<Map<String, Any>>(),
+        )
+    }
+
+    private fun queryToday(activity: Activity): Map<String, Any> {
         val start = Calendar.getInstance()
         start.set(Calendar.HOUR_OF_DAY, 0)
         start.set(Calendar.MINUTE, 0)
@@ -84,24 +93,81 @@ object DeviceCalendar {
         android.content.ContentUris.appendId(builder, end.timeInMillis)
         val events = mutableListOf<Map<String, Any>>()
         try {
-            activity.contentResolver.query(
+            val cursor = activity.contentResolver.query(
                 builder.build(),
-                arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN),
+                arrayOf(
+                    CalendarContract.Instances.TITLE,
+                    CalendarContract.Instances.BEGIN,
+                    CalendarContract.Instances.END,
+                    CalendarContract.Instances.START_DAY,
+                    CalendarContract.Instances.END_DAY,
+                    CalendarContract.Events.ALL_DAY,
+                ),
                 null,
                 null,
                 CalendarContract.Instances.BEGIN,
-            )?.use { cursor ->
-                val titleCol = cursor.getColumnIndex(CalendarContract.Instances.TITLE)
-                val beginCol = cursor.getColumnIndex(CalendarContract.Instances.BEGIN)
-                while (cursor.moveToNext()) {
-                    val title = if (titleCol >= 0) cursor.getString(titleCol).orEmpty() else ""
-                    val begin = if (beginCol >= 0) cursor.getLong(beginCol) else 0L
-                    if (title.isBlank() || begin <= 0L) continue
-                    events.add(mapOf("title" to title, "start" to begin))
+            ) ?: return failed()
+            cursor.use {
+                val titleCol = it.getColumnIndex(CalendarContract.Instances.TITLE)
+                val beginCol = it.getColumnIndex(CalendarContract.Instances.BEGIN)
+                val endCol = it.getColumnIndex(CalendarContract.Instances.END)
+                val startDayCol = it.getColumnIndex(CalendarContract.Instances.START_DAY)
+                val endDayCol = it.getColumnIndex(CalendarContract.Instances.END_DAY)
+                val allDayCol = it.getColumnIndex(CalendarContract.Events.ALL_DAY)
+                while (it.moveToNext()) {
+                    val title = if (titleCol >= 0) it.getString(titleCol).orEmpty() else ""
+                    if (title.isBlank()) continue
+                    val allDay = allDayCol >= 0 && it.getInt(allDayCol) == 1
+                    if (allDay && startDayCol >= 0) {
+                        val startDay = it.getInt(startDayCol)
+                        val endDay = if (endDayCol >= 0) it.getInt(endDayCol) else startDay + 1
+                        val localStart = julianToLocalMidnight(startDay)
+                        val exclusive = if (endDay > startDay) endDay else startDay + 1
+                        events.add(
+                            mapOf(
+                                "title" to title,
+                                "start" to localStart,
+                                "end" to julianToLocalMidnight(exclusive),
+                                "allDay" to true,
+                            ),
+                        )
+                        continue
+                    }
+                    val begin = if (beginCol >= 0) it.getLong(beginCol) else 0L
+                    val finish = if (endCol >= 0) it.getLong(endCol) else 0L
+                    if (begin <= 0L) continue
+                    events.add(
+                        mapOf(
+                            "title" to title,
+                            "start" to begin,
+                            "end" to if (finish > begin) finish else begin,
+                            "allDay" to false,
+                        ),
+                    )
                 }
             }
         } catch (_: Throwable) {
+            return failed()
         }
-        return events
+        return mapOf("granted" to true, "ok" to true, "events" to events)
+    }
+
+    /** Calendar all-day days are Julian dates. UTC midnight would shift the local day. */
+    private fun julianToLocalMidnight(julian: Int): Long {
+        val utcMidnight = (julian - 2440588L) * 86_400_000L
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        utc.timeInMillis = utcMidnight
+        val local = Calendar.getInstance()
+        local.clear()
+        local.set(
+            utc.get(Calendar.YEAR),
+            utc.get(Calendar.MONTH),
+            utc.get(Calendar.DAY_OF_MONTH),
+            0,
+            0,
+            0,
+        )
+        local.set(Calendar.MILLISECOND, 0)
+        return local.timeInMillis
     }
 }

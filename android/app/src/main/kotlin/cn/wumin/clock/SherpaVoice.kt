@@ -120,7 +120,7 @@ object SherpaVoice {
         lastPartial = ""
         micSilenceMs = 0
         sincePeakMs = 0
-        noiseFloor = 0.05f
+        noiseFloor = 0f
         speechPeak = 0f
         rebuildStreams()
         return ensureLoop()
@@ -332,21 +332,41 @@ object SherpaVoice {
     }
 
     private fun noteEnergy(energy: Float, frameMs: Int) {
-        if (energy < noiseFloor) {
-            noiseFloor += (energy - noiseFloor) * 0.2f
+        // The floor may rise. A value that only falls turns later quiet
+        // speech into a fake peak.
+        if (noiseFloor <= 0f) {
+            noiseFloor = energy.coerceAtLeast(0.001f)
+        } else {
+            val follow = if (energy < noiseFloor) 0.2f else 0.02f
+            noiseFloor += (energy - noiseFloor) * follow
         }
-        val aboveSpeech = speechPeak > 0.004f && energy > speechPeak * 0.45f
-        val aboveRoom = energy > noiseFloor * 1.6f && energy > 0.004f
-        if (aboveSpeech || (aboveRoom && energy >= speechPeak)) {
+        val room = noiseFloor.coerceAtLeast(0.001f)
+        if (speechPeak <= 0f) {
+            // Do not treat the room itself as speech.
+            if (energy > room * 2.5f) speechPeak = energy
+        } else if (energy >= speechPeak) {
             speechPeak = energy
-            sincePeakMs = 0
+        } else {
+            // Follow the current voice down so an old shout is not the bar.
+            speechPeak += (energy - speechPeak) * 0.08f
+            if (speechPeak < room * 1.5f) speechPeak = 0f
+        }
+        val speaking = speechPeak > room * 2f && energy > maxOf(speechPeak * 0.55f, room * 1.8f)
+        if (speaking) {
             micSilenceMs = 0
+            sincePeakMs = 0
             return
         }
-        sincePeakMs += frameMs
-        val room = noiseFloor.coerceAtLeast(0.001f)
-        val paused = speechPeak > room * 2.2f && energy < speechPeak * 0.28f
-        if (paused) micSilenceMs += frameMs else micSilenceMs = 0
+        val nearRoom = energy <= room * 1.8f
+        val heardSpeech = speechPeak > room * 2f || micSilenceMs > 0 || sincePeakMs > 0
+        if (nearRoom && heardSpeech) {
+            micSilenceMs += frameMs
+            sincePeakMs += frameMs
+        } else {
+            // Still above the room, or no speech yet: do not end the utterance.
+            micSilenceMs = 0
+            sincePeakMs = 0
+        }
     }
 
     private fun rms(samples: FloatArray, n: Int): Float {

@@ -236,17 +236,22 @@ class AgendaEvent {
     required this.id,
     required this.title,
     required this.start,
+    this.end,
   });
 
   final String id;
   final String title;
   final DateTime start;
 
-  AgendaEvent copyWith({String? title, DateTime? start}) {
+  /// Exclusive end. Null means the event is just [start].
+  final DateTime? end;
+
+  AgendaEvent copyWith({String? title, DateTime? start, DateTime? end}) {
     return AgendaEvent(
       id: id,
       title: title ?? this.title,
       start: start ?? this.start,
+      end: end ?? this.end,
     );
   }
 
@@ -254,17 +259,34 @@ class AgendaEvent {
         'id': id,
         'title': title,
         'start': start.millisecondsSinceEpoch,
+        if (end != null) 'end': end!.millisecondsSinceEpoch,
       };
 
   factory AgendaEvent.fromJson(Map<String, dynamic> json) {
+    final rawEnd = json['end'];
     return AgendaEvent(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
       start: DateTime.fromMillisecondsSinceEpoch(
         (json['start'] as num?)?.toInt() ?? 0,
       ),
+      end: rawEnd is num ? DateTime.fromMillisecondsSinceEpoch(rawEnd.toInt()) : null,
     );
   }
+}
+
+/// Today's list uses the device's local date. An event counts when its
+/// interval covers that day, including overnight and all-day items whose
+/// start was stored as local midnight rather than UTC midnight.
+bool agendaCoversLocalDay(AgendaEvent event, DateTime deviceNow) {
+  final localStart = event.start.toLocal();
+  final day = DateTime(deviceNow.year, deviceNow.month, deviceNow.day);
+  final next = day.add(const Duration(days: 1));
+  final end = event.end?.toLocal();
+  if (end == null || !end.isAfter(localStart)) {
+    return !localStart.isBefore(day) && localStart.isBefore(next);
+  }
+  return localStart.isBefore(next) && end.isAfter(day);
 }
 
 class KnowledgeDoc {

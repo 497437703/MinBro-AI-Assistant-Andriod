@@ -175,15 +175,8 @@ class AssistantState extends ChangeNotifier {
   Future<void> refreshSidePanels() async {
     docs = await knowledge.load();
     final events = await agenda.load();
-    final now = wallNow;
-    todayEvents = events
-        .where(
-          (e) =>
-              e.start.year == now.year &&
-              e.start.month == now.month &&
-              e.start.day == now.day,
-        )
-        .toList()
+    final now = DateTime.now();
+    todayEvents = events.where((event) => agendaCoversLocalDay(event, now)).toList()
       ..sort((a, b) => a.start.compareTo(b.start));
     await _refreshWeather();
     await _refreshHome();
@@ -665,7 +658,7 @@ class AssistantState extends ChangeNotifier {
   /// Merge today's on-device calendar into the local list. No browser login.
   Future<void> syncTodayAgenda() async {
     final remote = await _readDeviceToday();
-    if (remote == null) {
+    if (remote == null || !remote.ok) {
       await refreshSidePanels();
       statusLine = '没有读到系统日历，本地日程已刷新';
       notifyListeners();
@@ -685,12 +678,16 @@ class AssistantState extends ChangeNotifier {
     final merged = [...kept];
     for (final item in remote.events) {
       final start = DateTime.fromMillisecondsSinceEpoch(item.start);
+      final end = item.end == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(item.end!);
       if (!seen.add(_eventKey(item.title, start))) continue;
       merged.add(
         AgendaEvent(
           id: 'cal:${item.start}:${item.title.hashCode}',
           title: item.title,
           start: start,
+          end: end,
         ),
       );
     }
@@ -711,23 +708,33 @@ class AssistantState extends ChangeNotifier {
     return '$title|${start.year}-${start.month}-${start.day}-${start.hour}-${start.minute}';
   }
 
-  Future<({bool granted, List<({String title, int start})> events})?> _readDeviceToday() async {
+  Future<
+      ({
+        bool granted,
+        bool ok,
+        List<({String title, int start, int? end})> events,
+      })?> _readDeviceToday() async {
     try {
       final raw = await const MethodChannel('cn.wumin.clock/calendar')
           .invokeMethod<Object?>('todayEvents');
       if (raw is! Map) return null;
-      final events = <({String title, int start})>[];
+      final events = <({String title, int start, int? end})>[];
       final list = raw['events'];
       if (list is List) {
         for (final item in list) {
           if (item is! Map) continue;
           final title = (item['title'] as String? ?? '').trim();
           final start = (item['start'] as num?)?.toInt() ?? 0;
+          final end = (item['end'] as num?)?.toInt();
           if (title.isEmpty || start <= 0) continue;
-          events.add((title: title, start: start));
+          events.add((title: title, start: start, end: end));
         }
       }
-      return (granted: raw['granted'] == true, events: events);
+      return (
+        granted: raw['granted'] == true,
+        ok: raw['ok'] != false,
+        events: events,
+      );
     } catch (_) {
       return null;
     }
