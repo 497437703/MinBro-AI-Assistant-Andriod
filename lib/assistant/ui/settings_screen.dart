@@ -161,14 +161,9 @@ class _GeneralTab extends StatelessWidget {
           decoration: const InputDecoration(
             labelText: '网盘路径',
             hintText: '/照片/全家福',
-            helperText: '百度网盘固定文件夹（全部文件 / 照片 / 全家福）。登录完成后首页圆形相册会滚动这些照片；现在先显示内置默认照片。',
+            helperText: '圆形相册使用这个文件夹（全部文件 / 照片 / 全家福）。',
           ),
           onSubmitted: (_) => onSave(),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          assistant.albumStatus,
-          style: const TextStyle(color: ClockColors.secondary),
         ),
         const SizedBox(height: 12),
         Align(

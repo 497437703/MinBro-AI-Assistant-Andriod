@@ -58,7 +58,6 @@ class AssistantState extends ChangeNotifier {
   List<HaDevice> devices = const [];
   List<KnowledgeDoc> docs = const [];
   List<AlbumPhoto> albumPhotos = const [AlbumPhoto.family];
-  String albumStatus = '默认照片';
   ChatSession? session;
   bool wakeReady = false;
   String? lastError;
@@ -170,10 +169,8 @@ class AssistantState extends ChangeNotifier {
       albumPhotos = result.photos.isEmpty
           ? const [AlbumPhoto.family]
           : result.photos;
-      albumStatus = result.status;
     } catch (_) {
       albumPhotos = const [AlbumPhoto.family];
-      albumStatus = '相册加载失败，显示默认照片';
     }
   }
 

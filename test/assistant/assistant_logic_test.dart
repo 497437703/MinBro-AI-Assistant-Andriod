@@ -203,7 +203,7 @@ void main() {
     expect(listed.oauthBlocked, isTrue);
     expect(listed.photos, hasLength(1));
     expect(listed.photos.single.asset, kDefaultAlbumAsset);
-    expect(listed.status, contains('默认照片'));
+    expect(listed.status, isEmpty);
   });
 
   test('HA states keep lights, covers, fan, heater, switch, climate', () {

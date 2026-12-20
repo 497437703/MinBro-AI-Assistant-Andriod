@@ -87,6 +87,8 @@ void main() {
     expect(tab, isNot(contains('beginHoldTalk')));
     expect(tab, isNot(contains('assistant-input')));
     expect(tab, isNot(contains('也可以打字')));
+    expect(tab, isNot(contains('assistant-album-status')));
+    expect(tab, isNot(contains('albumStatus')));
     expect(tab, contains('assistant-mic'));
 
     final state = File('lib/assistant/assistant_state.dart').readAsStringSync();

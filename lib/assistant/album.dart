@@ -46,16 +46,15 @@ class BaiduAlbumClient {
   static const oauthBlocked = true;
 
   Future<BaiduAlbumResult> listFolder(String folderPath) async {
-    final path = folderPath.trim();
-    if (path.isEmpty) {
+    if (folderPath.trim().isEmpty) {
       return const BaiduAlbumResult(
         photos: [AlbumPhoto.family],
-        status: '未设置网盘路径，显示默认照片',
+        status: '',
       );
     }
-    return BaiduAlbumResult(
-      photos: const [AlbumPhoto.family],
-      status: '网盘未登录，显示默认照片（$path）',
+    return const BaiduAlbumResult(
+      photos: [AlbumPhoto.family],
+      status: '',
     );
   }
 }

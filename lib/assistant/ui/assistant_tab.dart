@@ -189,20 +189,6 @@ class _AssistantTabState extends State<AssistantTab> {
             ),
           ),
         ),
-        const SizedBox(height: 6),
-        SizedBox(
-          width: 420,
-          child: Text(
-            assistant.albumStatus,
-            key: const ValueKey('assistant-album-status'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: ClockColors.secondary,
-              fontSize: 14,
-            ),
-          ),
-        ),
         const SizedBox(height: 4),
         Row(
           mainAxisSize: MainAxisSize.min,

@@ -45,6 +45,10 @@ void main() {
     expect(find.byKey(const ValueKey('assistant-settings')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-weather-city')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-album')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-album-status')), findsNothing);
+    expect(find.textContaining('网盘未登录'), findsNothing);
+    expect(find.textContaining('默认照片'), findsNothing);
+    expect(find.textContaining('授权'), findsNothing);
     final albumBox = tester.getSize(find.byKey(const ValueKey('assistant-album')));
     expect(albumBox.width, albumBox.height);
     expect(albumBox.width, inInclusiveRange(240, 400));
