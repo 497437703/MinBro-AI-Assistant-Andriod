@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
+import java.util.Locale
 
 object AlarmScheduler {
     const val CHANNEL_ID = "clock_ring"
@@ -22,6 +23,25 @@ object AlarmScheduler {
 
     fun localTimezoneDisplayName(): String =
         java.util.TimeZone.getDefault().getDisplayName(false, java.util.TimeZone.LONG)
+
+    /**
+     * Device civil wall clock as ISO-local text. A String survives Flutter's
+     * StandardMessageCodec on API 27; Map/int payloads were dropped so Dart
+     * fell back to Unix epoch and showed 1月1日 08:xx.
+     */
+    fun wallClock(): String {
+        val cal = Calendar.getInstance()
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02dT%02d:%02d:%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            cal.get(Calendar.SECOND),
+        )
+    }
 
     fun saveAndSchedule(context: Context, alarmsJson: String, timerJson: String?) {
         val root = JSONObject()
@@ -60,9 +80,6 @@ object AlarmScheduler {
     }
 
     fun ringNow(context: Context, kind: String, id: String, label: String, soundId: String) {
-        if (RingPlayer.isPlaying && RingPlayer.currentId == id) {
-            return
-        }
         AlarmReceiver.fire(context, kind, id, label, soundId)
     }
 

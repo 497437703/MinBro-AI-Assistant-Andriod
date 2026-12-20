@@ -19,6 +19,8 @@ void main() {
       'lib/data/device_zone.dart',
       'lib/tabs/world_clock/world_clock_tab.dart',
       'lib/state/clock_state.dart',
+      'lib/assistant/backend_store.dart',
+      'lib/assistant/weather.dart',
     ];
     for (final path in files) {
       final text = File(path).readAsStringSync();

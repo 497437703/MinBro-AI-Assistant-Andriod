@@ -1,8 +1,6 @@
 # 时钟（台时钟）
 
-给 10 寸联想智能屏（Lenovo Smart Display，Android 8.1 / API 27）用的时钟。四个功能和 iPhone 时钟一样：**世界时钟 / 闹钟 / 秒表 / 计时器**。
-
-不是小智，也不天气、不唤醒、不家教。可与助手 APK 同时安装。
+给 10 寸联想智能屏（Lenovo Smart Display，Android 8.1 / API 27）用的时钟 + 助手。四个时钟功能和 iPhone 时钟一样：**世界时钟 / 闹钟 / 秒表 / 计时器**。助手是本仓库里新写的产品代码，不是小智工程的拷贝。
 
 | | |
 |---|---|
@@ -12,7 +10,20 @@
 | 方向 | 横屏深色 kiosk |
 | 字体 | Noto Sans SC |
 
-时间始终跟 **设备时区**（`DateTime.now()` / `TimeZone.getDefault()`）。本机一行不是钉死的「上海」。
+底部五个入口：**助手 / 世界时钟 / 闹钟 / 秒表 / 计时器**。时间始终跟 **设备时区**（`DateTime.now()` / `TimeZone.getDefault()` / `Calendar.getInstance()`），每秒刷新。本机一行不是钉死的「上海」。天气默认城市 **北京**，只用于天气，不是时区。
+
+## 助手怎么进
+
+打开应用默认就是 **助手** 页（马尾角色、大时钟、天气城市、输入框）。右下角小齿轮进入 **设置**（通用 / AI模型 / 小智 / 物联）。**家教** 不在首页。唤醒后保持对话，不用按着说话。
+
+助手能力（行为对齐小智产品，实现是新代码）：
+
+- 唤醒词（设置 → 通用；首帧之后才听。没有系统识别器时用打包的 sherpa-onnx）
+- 对话会话（唤醒后一直听，可语音建/改/删今日日程）
+- AI模型：Dify、MiniMax、ChatGPT、豆包、Gemini（HTTP）
+- 小智 WebSocket 单独一栏
+- 物联控制：Home Assistant 灯、窗帘、空气净化器、热水器、插座、空调（不登录小米/海尔云）。家居设备仓库：[MinBro-Smart-Home](https://github.com/497437703/MinBro-Smart-Home)
+- 天气（Open-Meteo，默认北京）和今日日程
 
 ## 运行
 
@@ -29,10 +40,4 @@ flutter build apk --release
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
-Android 8.1 约束已写进工程：`minSdk 24`、`armeabi-v7a` + `arm64-v8a`、`extractNativeLibs` / `useLegacyPackaging`、Impeller 关闭。响铃走 `AlarmManager.setAlarmClock` + `MediaPlayer`（首帧之后 / `RingActivity`），不用 `flutter_pcm_player` / Opus。
-
-## 开发
-
-- Dart UI：`lib/`
-- Kotlin 调度：`android/app/src/main/kotlin/cn/wumin/clock/`
-- 提示音：`android/app/src/main/res/raw/*.ogg`（默认 **雷达**）
+Android 8.1 约束已写进工程：`minSdk 24`、`armeabi-v7a` + `arm64-v8a`、`extractNativeLibs` / `useLegacyPackaging`、Impeller 关闭。响铃走 `AlarmManager.setAlarmClock` + `MediaPlayer`（STREAM_MUSIC 循环，前台也响）。sherpa-onnx 只在首帧之后、用户开启唤醒时才加载 JNI。不使用 `flutter_pcm_player` / Opus 播放器。

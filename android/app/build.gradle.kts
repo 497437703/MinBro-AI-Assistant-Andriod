@@ -39,6 +39,8 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
@@ -51,4 +53,11 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // AppCompat theme required by FlutterFragmentActivity.
+    implementation("androidx.appcompat:appcompat:1.6.1")
+    // JNI loads only in the isolated :wake process, after first frame.
+    implementation(files("libs/sherpa-onnx.aar"))
 }

@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -27,6 +29,30 @@ class AlarmReceiver : BroadcastReceiver() {
 
         fun fire(context: Context, kind: String, id: String, label: String, soundId: String) {
             RingPlayer.start(context, id, soundId)
+            if (AppForeground.resumed) {
+                Handler(Looper.getMainLooper()).post {
+                    AppForeground.alarmChannel?.invokeMethod(
+                        "onRing",
+                        mapOf(
+                            "kind" to kind,
+                            "id" to id,
+                            "label" to label,
+                            "sound" to soundId,
+                        ),
+                    )
+                }
+                return
+            }
+            presentFullScreen(context, kind, id, label, soundId)
+        }
+
+        private fun presentFullScreen(
+            context: Context,
+            kind: String,
+            id: String,
+            label: String,
+            soundId: String,
+        ) {
             ensureChannel(context)
             val ringIntent = RingActivity.intent(context, kind, id, label, soundId).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:tablet_clock/assistant/civil_time.dart';
 
 class AlarmBridge {
   AlarmBridge({MethodChannel? channel})
@@ -6,9 +7,27 @@ class AlarmBridge {
 
   final MethodChannel _channel;
 
-  static const noop = AlarmBridge._noop();
+  static final noop = AlarmBridge._noop();
 
-  const AlarmBridge._noop() : _channel = const MethodChannel('cn.wumin.clock/noop');
+  AlarmBridge._noop() : _channel = const MethodChannel('cn.wumin.clock/noop');
+
+  void Function(String kind, String id, String label, String soundId)? onRing;
+
+  void attach() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onRing') {
+        final args = call.arguments;
+        if (args is Map) {
+          onRing?.call(
+            args['kind'] as String? ?? 'alarm',
+            args['id'] as String? ?? '',
+            args['label'] as String? ?? '',
+            args['sound'] as String? ?? 'radar',
+          );
+        }
+      }
+    });
+  }
 
   Future<void> scheduleAll({
     required String alarmsJson,
@@ -78,6 +97,16 @@ class AlarmBridge {
     return DateTime.now().millisecondsSinceEpoch;
   }
 
+  Future<int> currentTimeMillis() async {
+    try {
+      final value = await _channel.invokeMethod<int>('currentTimeMillis');
+      if (value != null) return value;
+    } on MissingPluginException {
+      // Widget tests.
+    }
+    return DateTime.now().millisecondsSinceEpoch;
+  }
+
   Future<String?> localTimezoneId() async {
     try {
       return await _channel.invokeMethod<String>('localTimezoneId');
@@ -90,6 +119,20 @@ class AlarmBridge {
     try {
       return await _channel.invokeMethod<String>('localTimezoneDisplayName');
     } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Device-local civil time from Android `Calendar.getInstance()`.
+  Future<DateTime?> wallClock() async {
+    try {
+      final raw = await _channel.invokeMethod<dynamic>('wallClock');
+      return parseWallClock(raw);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } catch (_) {
       return null;
     }
   }

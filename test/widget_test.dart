@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tablet_clock/app.dart';
+import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/data/device_zone.dart';
 import 'package:tablet_clock/state/clock_state.dart';
 import 'package:tablet_clock/widgets/round_control.dart';
@@ -23,19 +24,90 @@ void main() {
     );
   }
 
-  testWidgets('four iPhone Clock tabs are labeled in Chinese', (tester) async {
+  testWidgets('助手 is first tab; iPhone Clock tabs remain', (tester) async {
     await pumpApp(tester);
     expect(find.byKey(const ValueKey('tab-0')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tab-1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tab-3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tab-4')), findsOneWidget);
+    expect(find.text('助手'), findsWidgets);
     expect(find.text('世界时钟'), findsWidgets);
     expect(find.text('闹钟'), findsWidgets);
     expect(find.text('秒表'), findsWidgets);
     expect(find.text('计时器'), findsWidgets);
   });
 
+  testWidgets('assistant home has clock, weather city, gear; no 家教 or hold-to-talk', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    expect(find.byKey(const ValueKey('assistant-input')), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byKey(const ValueKey('assistant-mic')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-weather-city')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-album')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-album-status')), findsNothing);
+    expect(find.textContaining('网盘未登录'), findsNothing);
+    expect(find.textContaining('默认照片'), findsNothing);
+    expect(find.textContaining('授权'), findsNothing);
+    final albumBox = tester.getSize(find.byKey(const ValueKey('assistant-album')));
+    expect(albumBox.width, albumBox.height);
+    expect(albumBox.width, inInclusiveRange(240, 400));
+    expect(albumBox.width, lessThan(tester.view.physicalSize.height * 0.9));
+    final images = tester.widgetList<Image>(
+      find.descendant(
+        of: find.byKey(const ValueKey('assistant-album')),
+        matching: find.byType(Image),
+      ),
+    );
+    expect(images, isNotEmpty);
+    for (final image in images) {
+      expect(image.fit, BoxFit.cover);
+    }
+    expect(find.byKey(const ValueKey('assistant-today-agenda')), findsOneWidget);
+    expect(find.text('今日日程'), findsWidgets);
+    expect(find.text('没有日程'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-tutor')), findsNothing);
+    expect(find.text('按住说话'), findsNothing);
+    expect(find.text('家教'), findsNothing);
+    expect(find.textContaining('北京'), findsWidgets);
+    final now = DateTime.now();
+    if (isPlausibleCivil(now)) {
+      if (now.month != 1 || now.day != 1) {
+        expect(find.textContaining('1月1日'), findsNothing);
+      }
+      expect(find.textContaining('${now.month}月${now.day}日'), findsOneWidget);
+    } else {
+      expect(find.textContaining('1月1日'), findsNothing);
+      expect(find.text('时间同步中'), findsOneWidget);
+    }
+  });
+
+  testWidgets('settings is reached from the 助手 tab', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const ValueKey('assistant-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('助手设置'), findsOneWidget);
+    expect(find.text('通用'), findsWidgets);
+    expect(find.text('AI模型'), findsWidgets);
+    expect(find.text('小智'), findsWidgets);
+    expect(find.text('物联'), findsWidgets);
+    expect(find.text('唤醒短语'), findsOneWidget);
+    expect(find.text('网盘路径'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-baidu-path')), findsOneWidget);
+    await tester.tap(find.text('物联'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.textContaining('https://github.com/497437703/MinBro-Smart-Home'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('world clock local row is 本机, not 上海', (tester) async {
     await pumpApp(tester);
+    await tester.tap(find.byKey(const ValueKey('tab-1')));
+    await tester.pump();
     expect(find.text('本机'), findsOneWidget);
     expect(find.text('上海'), findsNothing);
     expect(find.textContaining('协调世界时'), findsOneWidget);
@@ -43,16 +115,16 @@ void main() {
 
   testWidgets('alarm tab shows empty state and add control', (tester) async {
     await pumpApp(tester);
-    await tester.tap(find.byKey(const ValueKey('tab-1')));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tab-2')));
+    await tester.pump();
     expect(find.text('没有闹钟'), findsOneWidget);
     expect(find.byTooltip('添加闹钟'), findsOneWidget);
   });
 
   testWidgets('stopwatch idle has 开始 and disabled 复位', (tester) async {
     await pumpApp(tester);
-    await tester.tap(find.byKey(const ValueKey('tab-2')));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tab-3')));
+    await tester.pump();
     expect(find.text('开始'), findsWidgets);
     expect(find.text('复位'), findsOneWidget);
     await tester.tap(find.text('开始').hitTestable());
@@ -65,8 +137,8 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    await tester.tap(find.byKey(const ValueKey('tab-3')));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tab-4')));
+    await tester.pump();
     expect(find.text('小时'), findsOneWidget);
     expect(find.text('分钟'), findsOneWidget);
     expect(find.text('秒'), findsOneWidget);
