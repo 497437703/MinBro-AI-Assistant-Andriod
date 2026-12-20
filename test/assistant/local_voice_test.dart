@@ -76,6 +76,14 @@ void main() {
     expect(agendaCoversLocalDay(point, today), isTrue);
     expect(agendaCoversLocalDay(overnight, today), isTrue);
     expect(agendaCoversLocalDay(allDay, today), isTrue);
+    final multiDay = AgendaEvent(
+      id: '5',
+      title: '出差',
+      start: DateTime(2026, 12, 21),
+      end: DateTime(2026, 12, 24),
+    );
+    expect(agendaCoversLocalDay(multiDay, DateTime(2026, 12, 23, 8)), isTrue);
+    expect(agendaCoversLocalDay(multiDay, DateTime(2026, 12, 24, 8)), isFalse);
     expect(agendaCoversLocalDay(tomorrow, today), isFalse);
     expect(agendaCoversLocalDay(overnight, DateTime(2026, 12, 22, 1)), isFalse);
   });

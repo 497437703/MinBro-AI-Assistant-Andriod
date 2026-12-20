@@ -120,14 +120,14 @@ object DeviceCalendar {
                     val allDay = allDayCol >= 0 && it.getInt(allDayCol) == 1
                     if (allDay && startDayCol >= 0) {
                         val startDay = it.getInt(startDayCol)
-                        val endDay = if (endDayCol >= 0) it.getInt(endDayCol) else startDay + 1
+                        val endDay = if (endDayCol >= 0) it.getInt(endDayCol) else startDay
+                        val lastInclusive = if (endDay >= startDay) endDay else startDay
                         val localStart = julianToLocalMidnight(startDay)
-                        val exclusive = if (endDay > startDay) endDay else startDay + 1
                         events.add(
                             mapOf(
                                 "title" to title,
                                 "start" to localStart,
-                                "end" to julianToLocalMidnight(exclusive),
+                                "end" to julianToLocalMidnight(lastInclusive + 1),
                                 "allDay" to true,
                             ),
                         )

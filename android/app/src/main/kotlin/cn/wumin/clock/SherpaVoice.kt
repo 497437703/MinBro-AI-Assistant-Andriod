@@ -52,17 +52,23 @@ object SherpaVoice {
     private var lastPartial = ""
     private var micSilenceMs = 0
     private var sincePeakMs = 0
-    private var noiseFloor = 0.05f
+    private var unchangedMs = 0
+    private var utteranceMs = 0
+    private var noiseFloor = 0f
+    private var noisePrimed = false
+    private var ambientHint = 0f
     private var speechPeak = 0f
     private var loopGen = 0
 
     /**
      * Prefer the sherpa endpoint. Trailing silence is relative to this
-     * utterance, and long enough that a quiet sentence is not cut off.
-     * A last backup commits if the endpoint never fires.
+     * utterance. If the endpoint never fires, commit after several seconds
+     * without new text, or at a hard cap.
      */
     private const val silenceCommitMs = 2400
     private const val endpointBackupMs = 4500
+    private const val transcriptBackupMs = 8000
+    private const val utteranceCapMs = 20000
     private var onWake: (() -> Unit)? = null
     private var onSpeech: ((String, Boolean) -> Unit)? = null
     private var onStatus: ((String) -> Unit)? = null
@@ -120,7 +126,11 @@ object SherpaVoice {
         lastPartial = ""
         micSilenceMs = 0
         sincePeakMs = 0
+        unchangedMs = 0
+        utteranceMs = 0
         noiseFloor = 0f
+        noisePrimed = false
+        ambientHint = 0f
         speechPeak = 0f
         rebuildStreams()
         return ensureLoop()
@@ -306,22 +316,33 @@ object SherpaVoice {
                         recognizer.decode(stream)
                     }
                     val text = recognizer.getResult(stream).text.trim()
+                    val frameMs = (n * 1000 / sampleRate).coerceAtLeast(1)
                     if (text.isNotEmpty() && text != lastPartial) {
                         lastPartial = text
+                        unchangedMs = 0
+                        utteranceMs += frameMs
                         main.post { onSpeech?.invoke(text, false) }
+                    } else if (text.isNotEmpty() || lastPartial.isNotEmpty()) {
+                        unchangedMs += frameMs
+                        utteranceMs += frameMs
                     }
                     val energy = rms(samples, n)
-                    val frameMs = (n * 1000 / sampleRate).coerceAtLeast(1)
                     noteEnergy(energy, frameMs)
                     val finalText = if (text.isNotEmpty()) text else lastPartial
                     val endpoint = recognizer.isEndpoint(stream)
                     val trailing = micSilenceMs >= silenceCommitMs && finalText.isNotEmpty()
                     val backup = sincePeakMs >= endpointBackupMs && finalText.isNotEmpty()
-                    if ((endpoint || trailing || backup) && finalText.isNotEmpty()) {
+                    val staleText = unchangedMs >= transcriptBackupMs && finalText.isNotEmpty()
+                    val capped = utteranceMs >= utteranceCapMs && finalText.isNotEmpty()
+                    if ((endpoint || trailing || backup || staleText || capped) &&
+                        finalText.isNotEmpty()
+                    ) {
                         recognizer.reset(stream)
                         lastPartial = ""
                         micSilenceMs = 0
                         sincePeakMs = 0
+                        unchangedMs = 0
+                        utteranceMs = 0
                         speechPeak = 0f
                         main.post { onSpeech?.invoke(finalText, true) }
                     }
@@ -334,10 +355,18 @@ object SherpaVoice {
     private fun noteEnergy(energy: Float, frameMs: Int) {
         // The floor may rise. A value that only falls turns later quiet
         // speech into a fake peak.
-        if (noiseFloor <= 0f) {
-            noiseFloor = energy.coerceAtLeast(0.001f)
+        if (!noisePrimed) {
+            // The first frame is often speech. Do not lock that in as the room.
+            noisePrimed = true
+            ambientHint = energy
+        } else if (noiseFloor <= 0f) {
+            if (energy < ambientHint * 0.7f) {
+                noiseFloor = energy.coerceAtLeast(0.001f)
+            } else if (energy < ambientHint) {
+                ambientHint = energy
+            }
         } else {
-            val follow = if (energy < noiseFloor) 0.2f else 0.02f
+            val follow = if (energy < noiseFloor) 0.2f else 0.01f
             noiseFloor += (energy - noiseFloor) * follow
         }
         val room = noiseFloor.coerceAtLeast(0.001f)

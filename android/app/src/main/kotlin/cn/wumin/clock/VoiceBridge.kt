@@ -51,6 +51,7 @@ class VoiceBridge(
     private var recorder: AudioRecord? = null
     private var micGen = 0
     private var micThread: Thread? = null
+    private var micRetries = 0
 
     private enum class Mode { IDLE, WAKE, CONVERSE }
 
@@ -195,6 +196,7 @@ class VoiceBridge(
             mode = next
             pending = next
             restarts = 0
+            micRetries = 0
             channel.invokeMethod("onStatus", "正在打开麦克风")
             bindWake()
             if (bound) sendToWake(next)
@@ -212,15 +214,17 @@ class VoiceBridge(
             existing != null &&
             existing.recordingState == AudioRecord.RECORDSTATE_RECORDING
         ) {
+            micRetries = 0
             channel.invokeMethod("onRecordingStarted", null)
             return
         }
         releaseMic()
         val opened = openRecorder()
         if (opened == null) {
-            channel.invokeMethod("onStatus", "无法打开麦克风")
+            scheduleMicRetry()
             return
         }
+        micRetries = 0
         recorder = opened.first
         micGen += 1
         val gen = micGen
@@ -332,15 +336,35 @@ class VoiceBridge(
         }
     }
 
-    /** Reader died. Drop the recorder so the next start opens a new one. */
+    /** Reader died. Drop the recorder and try again while listening should stay on. */
     private fun failMic(gen: Int) {
         main.post {
             if (gen != micGen) return@post
             releaseMic()
-            if (mode != Mode.IDLE) {
-                channel.invokeMethod("onStatus", "无法打开麦克风")
-            }
+            scheduleMicRetry()
         }
+    }
+
+    private fun scheduleMicRetry() {
+        if (mode == Mode.IDLE) return
+        if (!micGranted()) {
+            channel.invokeMethod("onStatus", "需要麦克风权限才能唤醒或说话")
+            return
+        }
+        if (micRetries >= 3) {
+            micRetries = 0
+            channel.invokeMethod("onStatus", "无法打开麦克风")
+            return
+        }
+        micRetries += 1
+        val gen = sessionGen
+        val delay = 400L * micRetries
+        channel.invokeMethod("onStatus", "正在打开麦克风")
+        main.postDelayed({
+            if (gen != sessionGen || mode == Mode.IDLE) return@postDelayed
+            if (!micGranted()) return@postDelayed
+            startLocalMic()
+        }, delay)
     }
 
     private fun releaseMic() {
@@ -425,6 +449,7 @@ class VoiceBridge(
         pending = null
         awaitingPermission = false
         restarts = 0
+        micRetries = 0
         ClockTts.stop()
         releaseMic()
         tellWake(WakeIpc.MSG_STOP)
