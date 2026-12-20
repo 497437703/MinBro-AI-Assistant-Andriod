@@ -31,6 +31,12 @@ void main() {
     expect(pubspec, isNot(contains('flutter_blue_plus')));
     expect(pubspec, contains('NotoSansSC'));
     expect(pubspec, contains('assets/character/'));
+    expect(pubspec, contains('assets/album/'));
+    expect(File('assets/album/family.jpg').existsSync(), isTrue);
+
+    final album = File('lib/assistant/album.dart').readAsStringSync();
+    expect(album, contains("'/照片/全家福'"));
+    expect(album, contains('assets/album/family.jpg'));
   });
 
   test('main() does not init audio or mic before runApp', () {
@@ -55,6 +61,8 @@ void main() {
     final tab = File('lib/assistant/ui/assistant_tab.dart').readAsStringSync();
     expect(tab, contains('addPostFrameCallback'));
     expect(tab, contains('bootstrapAfterFirstFrame'));
+    expect(tab, contains('CircularAlbum'));
+    expect(tab, isNot(contains('CharacterFace')));
     expect(tab, isNot(contains('onLongPressStart')));
     expect(tab, isNot(contains('beginHoldTalk')));
 

@@ -41,6 +41,7 @@ void main() {
     expect(find.byKey(const ValueKey('assistant-input')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-settings')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-weather-city')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-album')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-tutor')), findsNothing);
     expect(find.text('按住说话'), findsNothing);
     expect(find.text('家教'), findsNothing);
@@ -62,6 +63,8 @@ void main() {
     expect(find.text('AI模型'), findsWidgets);
     expect(find.text('小智'), findsWidgets);
     expect(find.text('物联'), findsWidgets);
+    expect(find.text('网盘路径'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-baidu-path')), findsOneWidget);
     await tester.tap(find.text('物联'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

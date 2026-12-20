@@ -4,13 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/assistant_state.dart';
 import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/assistant/models.dart';
-import 'package:tablet_clock/assistant/ui/character_face.dart';
+import 'package:tablet_clock/assistant/ui/circular_album.dart';
 import 'package:tablet_clock/assistant/ui/settings_screen.dart';
 import 'package:tablet_clock/native/alarm_bridge.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Landscape kiosk home: character, live device clock, weather city, one input
-/// row. Settings is a small gear at the bottom-right. 家教 and 物联 are not here.
+/// Landscape kiosk home: large circular photo album, live device clock,
+/// weather city, one input row. Settings is a small gear at the bottom-right.
+/// 家教 and 物联 are not here.
 class AssistantTab extends StatefulWidget {
   const AssistantTab({
     super.key,
@@ -151,13 +152,14 @@ class _AssistantTabState extends State<AssistantTab> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, box) {
-                    final face = (box.maxHeight * 0.62).clamp(140.0, 280.0);
+                    final album = (box.maxHeight * 0.94)
+                        .clamp(200.0, box.maxWidth * 0.52);
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        GestureDetector(
-                          onTap: assistant.toggleConversation,
-                          child: CharacterFace(mood: assistant.mood, size: face),
+                        CircularAlbum(
+                          photos: assistant.albumPhotos,
+                          size: album,
                         ),
                         const SizedBox(width: 28),
                         Expanded(
@@ -174,7 +176,7 @@ class _AssistantTabState extends State<AssistantTab> {
                                     formatCivilTime(_now),
                                     key: const ValueKey('assistant-time'),
                                     style: const TextStyle(
-                                      fontSize: 108,
+                                      fontSize: 92,
                                       height: 0.95,
                                       fontWeight: FontWeight.w300,
                                       letterSpacing: -3,
@@ -201,16 +203,32 @@ class _AssistantTabState extends State<AssistantTab> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 10),
+                                  const SizedBox(height: 8),
                                   SizedBox(
-                                    width: 560,
+                                    width: 520,
                                     child: Text(
-                                      last == null ? assistant.statusLine : last.text,
+                                      last == null
+                                          ? assistant.statusLine
+                                          : last.text,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         color: ClockColors.secondary,
                                         fontSize: 18,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  SizedBox(
+                                    width: 520,
+                                    child: Text(
+                                      assistant.albumStatus,
+                                      key: const ValueKey('assistant-album-status'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: ClockColors.secondary,
+                                        fontSize: 14,
                                       ),
                                     ),
                                   ),

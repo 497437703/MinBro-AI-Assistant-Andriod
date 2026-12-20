@@ -33,3 +33,4 @@ flutter:
   assets:
     - assets/sounds/
     - assets/character/
+    - assets/album/

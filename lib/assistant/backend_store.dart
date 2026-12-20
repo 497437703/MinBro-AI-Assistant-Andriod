@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:tablet_clock/assistant/album.dart';
 import 'package:tablet_clock/assistant/models.dart';
 import 'package:tablet_clock/data/json_store.dart';
 
@@ -14,6 +15,7 @@ class AssistantPrefs {
     this.wakeEnabled = true,
     this.wakePhrase = kDefaultWakePhrase,
     this.weatherCity = kDefaultWeatherCity,
+    this.baiduAlbumPath = kDefaultBaiduAlbumPath,
     this.haUrl = '',
     this.haToken = '',
     this.tutorPreference = 'auto',
@@ -28,6 +30,7 @@ class AssistantPrefs {
   bool wakeEnabled;
   String wakePhrase;
   String weatherCity;
+  String baiduAlbumPath;
   String haUrl;
   String haToken;
   String tutorPreference;
@@ -60,6 +63,7 @@ class AssistantPrefs {
         'wakeEnabled': wakeEnabled,
         'wakePhrase': wakePhrase,
         'weatherCity': weatherCity,
+        'baiduAlbumPath': baiduAlbumPath,
         'haUrl': haUrl,
         'haToken': haToken,
         'tutorPreference': tutorPreference,
@@ -93,6 +97,7 @@ class AssistantPrefs {
           ? (json['wakePhrase'] as String).trim()
           : kDefaultWakePhrase,
       weatherCity: _weatherCity(json['weatherCity']),
+      baiduAlbumPath: json['baiduAlbumPath'] as String? ?? kDefaultBaiduAlbumPath,
       haUrl: json['haUrl'] as String? ?? '',
       haToken: json['haToken'] as String? ?? '',
       tutorPreference: json['tutorPreference'] as String? ?? 'auto',

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:tablet_clock/assistant/album.dart';
 import 'package:tablet_clock/assistant/backend_store.dart';
 import 'package:tablet_clock/assistant/calendar_command.dart';
 import 'package:tablet_clock/assistant/dify_client.dart';
@@ -32,7 +33,8 @@ class AssistantState extends ChangeNotifier {
     required this.voice,
     this.startBackground = false,
     this.httpClient,
-  });
+    BaiduAlbumClient? album,
+  }) : album = album ?? const BaiduAlbumClient();
 
   final BackendStore backends;
   final SessionStore sessions;
@@ -41,6 +43,7 @@ class AssistantState extends ChangeNotifier {
   final HomeAssistantClient home;
   final WeatherClient weather;
   final VoiceBridge voice;
+  final BaiduAlbumClient album;
   final bool startBackground;
   final http.Client? httpClient;
 
@@ -53,6 +56,8 @@ class AssistantState extends ChangeNotifier {
   List<AgendaEvent> todayEvents = const [];
   List<HaDevice> devices = const [];
   List<KnowledgeDoc> docs = const [];
+  List<AlbumPhoto> albumPhotos = const [AlbumPhoto.family];
+  String albumStatus = '默认照片';
   ChatSession? session;
   bool wakeReady = false;
   String? lastError;
@@ -134,6 +139,22 @@ class AssistantState extends ChangeNotifier {
       ..sort((a, b) => a.start.compareTo(b.start));
     await _refreshWeather();
     await _refreshHome();
+    await _refreshAlbum();
+    notifyListeners();
+  }
+
+  Future<void> _refreshAlbum() async {
+    final result = await album.listFolder(prefs.baiduAlbumPath);
+    albumPhotos = result.photos.isEmpty
+        ? const [AlbumPhoto.family]
+        : result.photos;
+    albumStatus = result.status;
+  }
+
+  Future<void> setBaiduAlbumPath(String path) async {
+    prefs.baiduAlbumPath = path.trim();
+    await backends.save();
+    await _refreshAlbum();
     notifyListeners();
   }
 

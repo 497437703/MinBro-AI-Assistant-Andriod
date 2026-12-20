@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:tablet_clock/assistant/album.dart';
 import 'package:tablet_clock/assistant/backend_store.dart';
 import 'package:tablet_clock/assistant/dify_client.dart';
 import 'package:tablet_clock/assistant/home_assistant.dart';
@@ -190,6 +191,19 @@ void main() {
     final prefs = AssistantPrefs();
     expect(prefs.weatherCity, '北京');
     expect(prefs.weatherCity, isNot(equals('上海')));
+  });
+
+  test('album defaults to bundled family photo until 网盘 loads', () async {
+    final prefs = AssistantPrefs();
+    expect(prefs.baiduAlbumPath, '/照片/全家福');
+    expect(kDefaultAlbumAsset, 'assets/album/family.jpg');
+    expect(AlbumPhoto.family.asset, kDefaultAlbumAsset);
+
+    final listed = await const BaiduAlbumClient().listFolder('/照片/全家福');
+    expect(listed.oauthBlocked, isTrue);
+    expect(listed.photos, hasLength(1));
+    expect(listed.photos.single.asset, kDefaultAlbumAsset);
+    expect(listed.status, contains('默认照片'));
   });
 
   test('HA states keep lights, covers, fan, heater, switch, climate', () {

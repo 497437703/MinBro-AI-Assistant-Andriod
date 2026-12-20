@@ -21,6 +21,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
   late final TabController _tabs;
   late final TextEditingController _phrase;
   late final TextEditingController _city;
+  late final TextEditingController _albumPath;
   late final TextEditingController _haUrl;
   late final TextEditingController _haToken;
 
@@ -33,6 +34,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     final prefs = assistant.prefs;
     _phrase = TextEditingController(text: prefs.wakePhrase);
     _city = TextEditingController(text: prefs.weatherCity);
+    _albumPath = TextEditingController(text: prefs.baiduAlbumPath);
     _haUrl = TextEditingController(text: prefs.haUrl);
     _haToken = TextEditingController(text: prefs.haToken);
   }
@@ -42,6 +44,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     _tabs.dispose();
     _phrase.dispose();
     _city.dispose();
+    _albumPath.dispose();
     _haUrl.dispose();
     _haToken.dispose();
     super.dispose();
@@ -52,6 +55,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
         _phrase.text.trim().isEmpty ? '小智' : _phrase.text.trim();
     assistant.prefs.weatherCity =
         _city.text.trim().isEmpty ? '北京' : _city.text.trim();
+    assistant.prefs.baiduAlbumPath = _albumPath.text.trim();
     assistant.prefs.haUrl = _haUrl.text.trim();
     assistant.prefs.haToken = _haToken.text.trim();
     await assistant.savePrefs();
@@ -80,6 +84,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
             assistant: assistant,
             phrase: _phrase,
             city: _city,
+            albumPath: _albumPath,
             onSave: _persist,
             onChanged: () => setState(() {}),
           ),
@@ -103,6 +108,7 @@ class _GeneralTab extends StatelessWidget {
     required this.assistant,
     required this.phrase,
     required this.city,
+    required this.albumPath,
     required this.onSave,
     required this.onChanged,
   });
@@ -110,6 +116,7 @@ class _GeneralTab extends StatelessWidget {
   final AssistantState assistant;
   final TextEditingController phrase;
   final TextEditingController city;
+  final TextEditingController albumPath;
   final Future<void> Function() onSave;
   final VoidCallback onChanged;
 
@@ -146,6 +153,22 @@ class _GeneralTab extends StatelessWidget {
             helperText: '默认北京。只用于天气，不是时区。助手首页也可以改。时钟始终跟平板系统时区。',
           ),
           onSubmitted: (_) => onSave(),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          key: const ValueKey('assistant-baidu-path'),
+          controller: albumPath,
+          decoration: const InputDecoration(
+            labelText: '网盘路径',
+            hintText: '/照片/全家福',
+            helperText: '百度网盘固定文件夹（全部文件 / 照片 / 全家福）。登录完成后首页圆形相册会滚动这些照片；现在先显示内置默认照片。',
+          ),
+          onSubmitted: (_) => onSave(),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          assistant.albumStatus,
+          style: const TextStyle(color: ClockColors.secondary),
         ),
         const SizedBox(height: 12),
         Align(
