@@ -5,12 +5,13 @@ import 'package:tablet_clock/theme/clock_theme.dart';
 import 'package:tablet_clock/widgets/round_control.dart';
 
 class RingScreen extends StatelessWidget {
-  const RingScreen({
+  RingScreen({
     super.key,
     required this.kind,
     required this.id,
     required this.label,
     required this.soundId,
+    this.onClosed,
     AlarmBridge? bridge,
   }) : bridge = bridge ?? AlarmBridge.noop;
 
@@ -18,6 +19,7 @@ class RingScreen extends StatelessWidget {
   final String id;
   final String label;
   final String soundId;
+  final VoidCallback? onClosed;
   final AlarmBridge bridge;
 
   factory RingScreen.fromRoute(String route, {AlarmBridge? bridge}) {
@@ -65,7 +67,8 @@ class RingScreen extends StatelessWidget {
                     filled: true,
                     onPressed: () async {
                       await bridge.dismissRing();
-                      await SystemNavigator.pop();
+                      onClosed?.call();
+                      if (onClosed == null) await SystemNavigator.pop();
                     },
                   ),
                   if (!isTimer)
@@ -79,7 +82,8 @@ class RingScreen extends StatelessWidget {
                           label: label,
                           soundId: soundId,
                         );
-                        await SystemNavigator.pop();
+                        onClosed?.call();
+                        if (onClosed == null) await SystemNavigator.pop();
                       },
                     )
                   else
@@ -94,7 +98,8 @@ class RingScreen extends StatelessWidget {
                           soundId: soundId,
                           minutes: 1,
                         );
-                        await SystemNavigator.pop();
+                        onClosed?.call();
+                        if (onClosed == null) await SystemNavigator.pop();
                       },
                     ),
                 ],

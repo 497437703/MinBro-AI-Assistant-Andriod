@@ -9,8 +9,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AlarmBridge.CHANNEL)
-            .setMethodCallHandler { call, result -> AlarmBridge.handle(this, call, result) }
+        val alarmChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AlarmBridge.CHANNEL,
+        )
+        AppForeground.alarmChannel = alarmChannel
+        alarmChannel.setMethodCallHandler { call, result -> AlarmBridge.handle(this, call, result) }
         val voiceChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             VoiceBridge.CHANNEL,
@@ -20,7 +24,20 @@ class MainActivity : FlutterActivity() {
         voiceChannel.setMethodCallHandler { call, result -> bridge.handle(call, result) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        AppForeground.resumed = true
+    }
+
+    override fun onPause() {
+        AppForeground.resumed = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        if (AppForeground.alarmChannel != null) {
+            AppForeground.alarmChannel = null
+        }
         voice?.dispose()
         voice = null
         super.onDestroy()

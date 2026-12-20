@@ -87,6 +87,17 @@ class AgendaStore {
     await _save(events);
   }
 
+  Future<void> replace(AgendaEvent event) async {
+    final events = await load();
+    final index = events.indexWhere((item) => item.id == event.id);
+    if (index < 0) {
+      events.add(event);
+    } else {
+      events[index] = event;
+    }
+    await _save(events);
+  }
+
   Future<void> _save(List<AgendaEvent> events) async {
     await _store.write(
       kAgendaEventsKey,

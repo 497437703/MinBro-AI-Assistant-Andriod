@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-/// Native SpeechRecognizer after first frame. Never constructed in [main].
+/// Native wake / conversation after first frame. Never constructed in [main].
 class VoiceBridge {
   VoiceBridge({MethodChannel? channel})
       : _channel = channel ?? const MethodChannel('cn.wumin.clock/voice');
@@ -38,17 +38,20 @@ class VoiceBridge {
     }
   }
 
-  Future<void> startWake(String phrase) async {
+  Future<void> startWake(String phrase, {String encoded = ''}) async {
     try {
-      await _channel.invokeMethod<void>('startWake', {'phrase': phrase});
+      await _channel.invokeMethod<void>('startWake', {
+        'phrase': phrase,
+        'encoded': encoded,
+      });
     } on MissingPluginException {
       // Widget tests / desktop.
     }
   }
 
-  Future<void> startDictation() async {
+  Future<void> startConversation() async {
     try {
-      await _channel.invokeMethod<void>('startDictation');
+      await _channel.invokeMethod<void>('startConversation');
     } on MissingPluginException {
       // ignore
     }

@@ -5,6 +5,7 @@ import 'package:tablet_clock/data/json_store.dart';
 
 const kAssistantPrefsKey = 'assistant_prefs';
 const kDefaultWakePhrase = '小智';
+const kDefaultWeatherCity = '北京';
 
 class AssistantPrefs {
   AssistantPrefs({
@@ -12,7 +13,7 @@ class AssistantPrefs {
     this.activeBackendId = '',
     this.wakeEnabled = true,
     this.wakePhrase = kDefaultWakePhrase,
-    this.weatherCity = '',
+    this.weatherCity = kDefaultWeatherCity,
     this.haUrl = '',
     this.haToken = '',
     this.tutorPreference = 'auto',
@@ -91,7 +92,7 @@ class AssistantPrefs {
       wakePhrase: (json['wakePhrase'] as String?)?.trim().isNotEmpty == true
           ? (json['wakePhrase'] as String).trim()
           : kDefaultWakePhrase,
-      weatherCity: json['weatherCity'] as String? ?? '',
+      weatherCity: _weatherCity(json['weatherCity']),
       haUrl: json['haUrl'] as String? ?? '',
       haToken: json['haToken'] as String? ?? '',
       tutorPreference: json['tutorPreference'] as String? ?? 'auto',
@@ -155,6 +156,12 @@ class BackendStore {
     prefs.activeBackendId = id;
     await save();
   }
+}
+
+String _weatherCity(Object? raw) {
+  final city = (raw as String?)?.trim() ?? '';
+  if (city.isEmpty) return kDefaultWeatherCity;
+  return city;
 }
 
 String _trimSlash(String raw) {

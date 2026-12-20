@@ -30,8 +30,8 @@ class HomeAssistantClient {
     HaDevice device,
     HomeDeviceAction action,
   ) async {
-    final domain = device.kind == HomeDeviceKind.light ? 'light' : 'cover';
-    final service = _service(device.kind, action);
+    final domain = device.domain;
+    final service = _service(domain, action);
     final response = await _client
         .post(
           Uri.parse('${settings.baseUrl}/api/services/$domain/$service'),
@@ -52,11 +52,31 @@ Map<String, String> _headers(String token) => {
       'Content-Type': 'application/json',
     };
 
-String _service(HomeDeviceKind kind, HomeDeviceAction action) {
-  if (kind == HomeDeviceKind.light) {
-    return action == HomeDeviceAction.turnOn ? 'turn_on' : 'turn_off';
+String _service(String domain, HomeDeviceAction action) {
+  if (domain == 'cover') {
+    return action == HomeDeviceAction.turnOn ? 'open_cover' : 'close_cover';
   }
-  return action == HomeDeviceAction.turnOn ? 'open_cover' : 'close_cover';
+  return action == HomeDeviceAction.turnOn ? 'turn_on' : 'turn_off';
+}
+
+HomeDeviceKind? kindFromEntityId(String entityId, {String name = ''}) {
+  if (entityId.startsWith('light.')) return HomeDeviceKind.light;
+  if (entityId.startsWith('cover.')) return HomeDeviceKind.cover;
+  if (entityId.startsWith('water_heater.')) return HomeDeviceKind.waterHeater;
+  if (entityId.startsWith('switch.')) return HomeDeviceKind.outlet;
+  if (entityId.startsWith('climate.')) return HomeDeviceKind.climate;
+  if (entityId.startsWith('air_purifier.')) return HomeDeviceKind.airPurifier;
+  if (entityId.startsWith('fan.')) {
+    if (name.contains('净化') ||
+        name.contains('空净') ||
+        entityId.contains('purifier') ||
+        entityId.contains('airpurifier') ||
+        entityId.contains('zhimi')) {
+      return HomeDeviceKind.airPurifier;
+    }
+    return HomeDeviceKind.fan;
+  }
+  return null;
 }
 
 List<HaDevice> devicesFromStates(List<dynamic> states) {
@@ -65,27 +85,55 @@ List<HaDevice> devicesFromStates(List<dynamic> states) {
     if (item is! Map) continue;
     final entityId = item['entity_id'];
     if (entityId is! String) continue;
-    final HomeDeviceKind? kind = entityId.startsWith('light.')
-        ? HomeDeviceKind.light
-        : entityId.startsWith('cover.')
-            ? HomeDeviceKind.cover
-            : null;
-    if (kind == null) continue;
     final attributes = item['attributes'];
     var name = entityId;
     if (attributes is Map && attributes['friendly_name'] is String) {
       final friendly = (attributes['friendly_name'] as String).trim();
       if (friendly.isNotEmpty) name = friendly;
     }
+    final kind = kindFromEntityId(entityId, name: name);
+    if (kind == null) continue;
     devices.add(
       HaDevice(
         entityId: entityId,
         name: name,
         kind: kind,
         state: item['state'] is String ? item['state'] as String : '',
+        detail: _detail(kind, attributes is Map ? attributes : const {}),
       ),
     );
   }
   devices.sort((a, b) => a.name.compareTo(b.name));
   return devices;
+}
+
+String _detail(HomeDeviceKind kind, Map attributes) {
+  switch (kind) {
+    case HomeDeviceKind.climate:
+      final current = attributes['current_temperature'];
+      final target = attributes['temperature'];
+      final mode = attributes['hvac_mode'] ?? attributes['hvac_action'];
+      final parts = <String>[];
+      if (current is num) parts.add('室内 ${current.round()}°');
+      if (target is num) parts.add('设定 ${target.round()}°');
+      if (mode is String && mode.isNotEmpty && mode != 'off') parts.add(mode);
+      return parts.join(' · ');
+    case HomeDeviceKind.waterHeater:
+      final temp = attributes['temperature'] ?? attributes['current_temperature'];
+      final op = attributes['operation_mode'] ?? attributes['state'];
+      final parts = <String>[];
+      if (temp is num) parts.add('${temp.round()}°');
+      if (op is String && op.isNotEmpty) parts.add(op);
+      return parts.join(' · ');
+    case HomeDeviceKind.fan:
+    case HomeDeviceKind.airPurifier:
+      final pct = attributes['percentage'];
+      final preset = attributes['preset_mode'];
+      final parts = <String>[];
+      if (preset is String && preset.isNotEmpty) parts.add(preset);
+      if (pct is num) parts.add('${pct.round()}%');
+      return parts.join(' · ');
+    default:
+      return '';
+  }
 }

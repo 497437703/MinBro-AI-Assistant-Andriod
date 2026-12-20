@@ -34,13 +34,22 @@ void main() {
     expect(find.text('计时器'), findsWidgets);
   });
 
-  testWidgets('assistant tab shows character, input, 家教 and 设置', (tester) async {
+  testWidgets('assistant home has clock, weather city, gear; no 家教 or hold-to-talk', (
+    tester,
+  ) async {
     await pumpApp(tester);
     expect(find.byKey(const ValueKey('assistant-input')), findsOneWidget);
-    expect(find.byKey(const ValueKey('assistant-tutor')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-settings')), findsOneWidget);
-    expect(find.text('按住说话'), findsOneWidget);
-    expect(find.text('天气城市未设置（不影响时钟时区）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-weather-city')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-tutor')), findsNothing);
+    expect(find.text('按住说话'), findsNothing);
+    expect(find.text('家教'), findsNothing);
+    expect(find.textContaining('北京'), findsWidgets);
+    final now = DateTime.now();
+    if (now.month != 1 || now.day != 1) {
+      expect(find.textContaining('1月1日'), findsNothing);
+    }
+    expect(find.textContaining('${now.month}月${now.day}日'), findsOneWidget);
   });
 
   testWidgets('settings is reached from the 助手 tab', (tester) async {
@@ -52,6 +61,14 @@ void main() {
     expect(find.text('通用'), findsWidgets);
     expect(find.text('AI模型'), findsWidgets);
     expect(find.text('小智'), findsWidgets);
+    expect(find.text('物联'), findsWidgets);
+    await tester.tap(find.text('物联'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.textContaining('https://github.com/497437703/MinBro-Smart-Home'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('world clock local row is 本机, not 上海', (tester) async {

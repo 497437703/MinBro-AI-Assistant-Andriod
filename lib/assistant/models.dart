@@ -240,6 +240,14 @@ class AgendaEvent {
   final String title;
   final DateTime start;
 
+  AgendaEvent copyWith({String? title, DateTime? start}) {
+    return AgendaEvent(
+      id: id,
+      title: title ?? this.title,
+      start: start ?? this.start,
+    );
+  }
+
   Map<String, Object> toJson() => {
         'id': id,
         'title': title,
@@ -306,9 +314,49 @@ class HaSettings {
   bool get isReady => baseUrl.isNotEmpty && token.isNotEmpty;
 }
 
-enum HomeDeviceKind { light, cover }
+enum HomeDeviceKind { light, cover, fan, airPurifier, waterHeater, outlet, climate }
 
 enum HomeDeviceAction { turnOn, turnOff }
+
+extension HomeDeviceKindInfo on HomeDeviceKind {
+  String get labelZh {
+    switch (this) {
+      case HomeDeviceKind.light:
+        return '灯';
+      case HomeDeviceKind.cover:
+        return '窗帘';
+      case HomeDeviceKind.fan:
+        return '风扇';
+      case HomeDeviceKind.airPurifier:
+        return '空气净化器';
+      case HomeDeviceKind.waterHeater:
+        return '热水器';
+      case HomeDeviceKind.outlet:
+        return '插座';
+      case HomeDeviceKind.climate:
+        return '空调';
+    }
+  }
+
+  String get haDomain {
+    switch (this) {
+      case HomeDeviceKind.light:
+        return 'light';
+      case HomeDeviceKind.cover:
+        return 'cover';
+      case HomeDeviceKind.fan:
+        return 'fan';
+      case HomeDeviceKind.airPurifier:
+        return 'fan';
+      case HomeDeviceKind.waterHeater:
+        return 'water_heater';
+      case HomeDeviceKind.outlet:
+        return 'switch';
+      case HomeDeviceKind.climate:
+        return 'climate';
+    }
+  }
+}
 
 class HaDevice {
   const HaDevice({
@@ -316,16 +364,33 @@ class HaDevice {
     required this.name,
     required this.kind,
     required this.state,
+    this.detail = '',
   });
 
   final String entityId;
   final String name;
   final HomeDeviceKind kind;
   final String state;
+  final String detail;
+
+  String get domain {
+    final dot = entityId.indexOf('.');
+    if (dot <= 0) return kind.haDomain;
+    return entityId.substring(0, dot);
+  }
 
   bool get isOn {
-    if (kind == HomeDeviceKind.light) return state == 'on';
-    return state == 'open' || state == 'opening';
+    final s = state.toLowerCase();
+    if (s == 'unavailable' || s == 'unknown') return false;
+    switch (kind) {
+      case HomeDeviceKind.cover:
+        return s == 'open' || s == 'opening';
+      case HomeDeviceKind.climate:
+      case HomeDeviceKind.waterHeater:
+        return s != 'off' && s.isNotEmpty;
+      default:
+        return s == 'on';
+    }
   }
 }
 

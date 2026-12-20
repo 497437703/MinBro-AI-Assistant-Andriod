@@ -181,14 +181,60 @@ void main() {
     );
     expect(store.prefs.httpModels, hasLength(1));
     expect(store.prefs.xiaozhi, hasLength(1));
-    expect(store.prefs.weatherCity, isEmpty);
+    expect(store.prefs.weatherCity, '北京');
   });
 
-  test('weather labels and empty default city', () {
+  test('weather labels and default city 北京', () {
     expect(weatherLabel(0), '晴');
     expect(weatherLabel(61), '小雨');
     final prefs = AssistantPrefs();
-    expect(prefs.weatherCity, isEmpty);
+    expect(prefs.weatherCity, '北京');
     expect(prefs.weatherCity, isNot(equals('上海')));
+  });
+
+  test('HA states keep lights, covers, fan, heater, switch, climate', () {
+    final devices = devicesFromStates([
+      {
+        'entity_id': 'fan.zhimi_airpurifier',
+        'state': 'on',
+        'attributes': {'friendly_name': '小米空气净化器'},
+      },
+      {
+        'entity_id': 'water_heater.smith',
+        'state': 'on',
+        'attributes': {'friendly_name': '史密斯热水器', 'temperature': 48},
+      },
+      {
+        'entity_id': 'switch.balcony_pump',
+        'state': 'off',
+        'attributes': {'friendly_name': '阳台浇水'},
+      },
+      {
+        'entity_id': 'climate.haier_ac',
+        'state': 'cool',
+        'attributes': {
+          'friendly_name': '海尔空调',
+          'current_temperature': 26,
+          'temperature': 24,
+        },
+      },
+    ]);
+    expect(devices, hasLength(4));
+    expect(devices.map((d) => d.kind), containsAll([
+      HomeDeviceKind.airPurifier,
+      HomeDeviceKind.waterHeater,
+      HomeDeviceKind.outlet,
+      HomeDeviceKind.climate,
+    ]));
+  });
+
+  test('home commands parse climate and outlet', () {
+    final ac = parseHomeCommand('打开空调');
+    expect(ac, isNotNull);
+    expect(ac!.kind, HomeDeviceKind.climate);
+    final pump = parseHomeCommand('打开阳台插座');
+    expect(pump, isNotNull);
+    expect(pump!.kind, HomeDeviceKind.outlet);
+    expect(pump.name, '阳台');
   });
 }

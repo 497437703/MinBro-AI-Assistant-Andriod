@@ -1,6 +1,9 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/assistant_state.dart';
 import 'package:tablet_clock/assistant/models.dart';
+import 'package:tablet_clock/assistant/ui/iot_screen.dart';
+import 'package:tablet_clock/assistant/ui/tutor_screen.dart';
 import 'package:tablet_clock/assistant/xiaozhi_client.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
@@ -26,7 +29,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this);
+    _tabs = TabController(length: 4, vsync: this);
     final prefs = assistant.prefs;
     _phrase = TextEditingController(text: prefs.wakePhrase);
     _city = TextEditingController(text: prefs.weatherCity);
@@ -47,7 +50,8 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
   Future<void> _persist() async {
     assistant.prefs.wakePhrase =
         _phrase.text.trim().isEmpty ? '小智' : _phrase.text.trim();
-    assistant.prefs.weatherCity = _city.text.trim();
+    assistant.prefs.weatherCity =
+        _city.text.trim().isEmpty ? '北京' : _city.text.trim();
     assistant.prefs.haUrl = _haUrl.text.trim();
     assistant.prefs.haToken = _haToken.text.trim();
     await assistant.savePrefs();
@@ -65,6 +69,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
             Tab(text: '通用'),
             Tab(text: 'AI模型'),
             Tab(text: '小智'),
+            Tab(text: '物联'),
           ],
         ),
       ),
@@ -75,12 +80,18 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
             assistant: assistant,
             phrase: _phrase,
             city: _city,
-            haUrl: _haUrl,
-            haToken: _haToken,
             onSave: _persist,
+            onChanged: () => setState(() {}),
           ),
           _ModelsTab(assistant: assistant, onChanged: () => setState(() {})),
           _XiaozhiTab(assistant: assistant, onChanged: () => setState(() {})),
+          IotControlPanel(
+            assistant: assistant,
+            haUrl: _haUrl,
+            haToken: _haToken,
+            onSave: _persist,
+            onChanged: () => setState(() {}),
+          ),
         ],
       ),
     );
@@ -92,17 +103,15 @@ class _GeneralTab extends StatelessWidget {
     required this.assistant,
     required this.phrase,
     required this.city,
-    required this.haUrl,
-    required this.haToken,
     required this.onSave,
+    required this.onChanged,
   });
 
   final AssistantState assistant;
   final TextEditingController phrase;
   final TextEditingController city;
-  final TextEditingController haUrl;
-  final TextEditingController haToken;
   final Future<void> Function() onSave;
+  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -113,7 +122,7 @@ class _GeneralTab extends StatelessWidget {
         SwitchListTile(
           title: const Text('唤醒词'),
           subtitle: const Text(
-            '首帧之后才打开系统语音识别。不加载 sherpa-onnx，也不在启动路径上打开麦克风。若本机没有识别器，请点按输入。',
+            '首帧之后才开始听唤醒词。本机没有系统识别器时，使用打包的 sherpa-onnx。唤醒后保持对话，不必再说唤醒词，也不用按着说话。',
           ),
           value: prefs.wakeEnabled,
           onChanged: (value) async {
@@ -134,32 +143,54 @@ class _GeneralTab extends StatelessWidget {
           controller: city,
           decoration: const InputDecoration(
             labelText: '天气城市',
-            helperText: '只用于 Open-Meteo，不是时区。留空则不显示天气。时钟始终跟平板系统时区。',
+            helperText: '默认北京。只用于天气，不是时区。助手首页也可以改。时钟始终跟平板系统时区。',
           ),
-          onSubmitted: (_) => onSave(),
-        ),
-        const SizedBox(height: 16),
-        const Text('Home Assistant', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        const Text(
-          '填写地址和长期访问令牌。助手页列出灯和窗帘，点一下调用 /api/services。本机不扫描局域网。',
-          style: TextStyle(color: ClockColors.secondary),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: haUrl,
-          decoration: const InputDecoration(labelText: '地址', hintText: 'http://192.168.1.10:8123'),
-          onSubmitted: (_) => onSave(),
-        ),
-        TextField(
-          controller: haToken,
-          decoration: const InputDecoration(labelText: '长期访问令牌'),
           onSubmitted: (_) => onSave(),
         ),
         const SizedBox(height: 12),
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton(onPressed: onSave, child: const Text('保存通用设置')),
+        ),
+        const SizedBox(height: 20),
+        const Text('天气', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        Text(
+          _weatherLine(assistant),
+          style: const TextStyle(color: ClockColors.secondary),
+        ),
+        const SizedBox(height: 20),
+        const Text('今日日程', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        if (assistant.todayEvents.isEmpty)
+          const Text('没有日程', style: TextStyle(color: ClockColors.secondary))
+        else
+          for (final event in assistant.todayEvents.take(8))
+            ListTile(
+              dense: true,
+              title: Text(event.title),
+              subtitle: Text(DateFormat('HH:mm').format(event.start)),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete, color: ClockColors.red),
+                onPressed: () async {
+                  await assistant.agenda.remove(event.id);
+                  await assistant.refreshSidePanels();
+                  onChanged();
+                },
+              ),
+            ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => _addEvent(context, assistant, onChanged),
+            icon: const Icon(Icons.add, color: ClockColors.orange),
+            label: const Text('添加日程'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          '灯、窗帘、净化器、热水器、插座、空调在「物联」页。',
+          style: TextStyle(color: ClockColors.secondary),
         ),
         const SizedBox(height: 20),
         const Text('家教', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
@@ -178,6 +209,20 @@ class _GeneralTab extends StatelessWidget {
             await onSave();
           },
         ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => TutorScreen(assistant: assistant),
+                ),
+              );
+            },
+            child: const Text('打开家教'),
+          ),
+        ),
         const SizedBox(height: 16),
         const Text(
           '时区：本机时钟使用系统时区，不在应用里钉死城市。',
@@ -186,6 +231,55 @@ class _GeneralTab extends StatelessWidget {
       ],
     );
   }
+
+  String _weatherLine(AssistantState assistant) {
+    final city = assistant.prefs.weatherCity.trim();
+    if (city.isEmpty) return '未设置城市（不影响时钟时区）';
+    final now = assistant.weatherNow;
+    if (now != null) return '${now.place} ${now.temperatureC}° ${now.summary}';
+    if (assistant.weatherFailed) return '$city 天气暂时不可用';
+    return '$city 正在更新天气';
+  }
+}
+
+Future<void> _addEvent(
+  BuildContext context,
+  AssistantState assistant,
+  VoidCallback onChanged,
+) async {
+  final title = TextEditingController();
+  final picked = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: ClockColors.surface,
+      title: const Text('添加今日日程'),
+      content: TextField(
+        controller: title,
+        autofocus: true,
+        decoration: const InputDecoration(hintText: '标题'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('添加'),
+        ),
+      ],
+    ),
+  );
+  final text = title.text.trim();
+  title.dispose();
+  if (picked != true || text.isEmpty) return;
+  final now = DateTime.now();
+  await assistant.agenda.add(
+    title: text,
+    start: DateTime(now.year, now.month, now.day, now.hour, now.minute),
+  );
+  await assistant.refreshSidePanels();
+  onChanged();
 }
 
 class _ModelsTab extends StatelessWidget {

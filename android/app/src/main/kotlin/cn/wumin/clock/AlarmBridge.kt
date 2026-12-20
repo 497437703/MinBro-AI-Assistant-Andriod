@@ -44,8 +44,10 @@ object AlarmBridge {
                 result.success(null)
             }
             "elapsedRealtime" -> result.success(AlarmScheduler.elapsedRealtime())
+            "currentTimeMillis" -> result.success(System.currentTimeMillis())
             "localTimezoneId" -> result.success(AlarmScheduler.localTimezoneId())
             "localTimezoneDisplayName" -> result.success(AlarmScheduler.localTimezoneDisplayName())
+            "wallClock" -> result.success(AlarmScheduler.wallClock())
             else -> result.notImplemented()
         }
     }

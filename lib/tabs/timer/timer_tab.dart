@@ -29,7 +29,7 @@ class _TimerTabState extends State<TimerTab> {
       if (active == null) return;
       setState(() {});
       if (active.running) {
-        await widget.state.maybeFireTimer(widget.state.deviceZone.now());
+        await widget.state.maybeFireTimer(widget.state.clockNow);
       }
     });
   }
@@ -182,7 +182,7 @@ class _IdleTimer extends StatelessWidget {
                     onPressed: t.pickerTotalSec == 0
                         ? null
                         : () async {
-                            await t.start(state.deviceZone.now());
+                            await t.start(state.clockNow);
                             state.markTimerConsumed();
                             await state.saveTimer();
                           },
@@ -206,7 +206,7 @@ class _RunningTimer extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = state.timer;
     final active = t.active!;
-    final remaining = active.remainingMs(state.deviceZone.now());
+    final remaining = active.remainingMs(state.clockNow);
     return Padding(
       padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
       child: Column(
@@ -245,7 +245,7 @@ class _RunningTimer extends StatelessWidget {
                   color: ClockColors.orange,
                   filled: true,
                   onPressed: () async {
-                    await t.pause(state.deviceZone.now());
+                    await t.pause(state.clockNow);
                     await state.saveTimer();
                   },
                 )
@@ -255,7 +255,7 @@ class _RunningTimer extends StatelessWidget {
                   color: ClockColors.orange,
                   filled: true,
                   onPressed: () async {
-                    await t.resume(state.deviceZone.now());
+                    await t.resume(state.clockNow);
                     await state.saveTimer();
                   },
                 ),

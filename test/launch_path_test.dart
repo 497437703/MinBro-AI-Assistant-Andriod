@@ -11,6 +11,7 @@ void main() {
     expect(gradle, contains('armeabi-v7a'));
     expect(gradle, contains('arm64-v8a'));
     expect(gradle, contains('useLegacyPackaging = true'));
+    expect(gradle, contains('isShrinkResources = false'));
     expect(gradle, isNot(contains('x86_64')));
 
     final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
@@ -42,29 +43,40 @@ void main() {
     expect(before, isNot(contains('requestMicrophonePermission')));
     expect(before, isNot(contains('flutter_pcm_player')));
     expect(before, isNot(contains('opus')));
+    expect(before, isNot(contains('SherpaVoice')));
+    expect(before, isNot(contains('KeywordSpotter')));
     expect(main, contains('immersiveSticky'));
     expect(before, isNot(contains('VoiceBridge')));
     expect(before, isNot(contains('SpeechRecognizer')));
     expect(before, isNot(contains('RECORD_AUDIO')));
   });
 
-  test('wake word starts only after first frame, via VoiceBridge', () {
+  test('wake word starts only after first frame', () {
     final tab = File('lib/assistant/ui/assistant_tab.dart').readAsStringSync();
     expect(tab, contains('addPostFrameCallback'));
     expect(tab, contains('bootstrapAfterFirstFrame'));
+    expect(tab, isNot(contains('onLongPressStart')));
+    expect(tab, isNot(contains('beginHoldTalk')));
 
     final state = File('lib/assistant/assistant_state.dart').readAsStringSync();
     expect(state, contains('startWake'));
-    expect(state, isNot(contains('sherpa')));
+    expect(state, contains('startConversation'));
+    expect(state, contains('bootstrapAfterFirstFrame'));
 
     final kotlin = File(
       'android/app/src/main/kotlin/cn/wumin/clock/VoiceBridge.kt',
     ).readAsStringSync();
-    expect(kotlin, contains('SpeechRecognizer'));
     expect(kotlin, contains('startWake'));
+    expect(kotlin, contains('SherpaVoice'));
+
+    final sherpa = File(
+      'android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt',
+    ).readAsStringSync();
+    expect(sherpa, contains('KeywordSpotter'));
+    expect(sherpa, contains('never from Application'));
   });
 
-  test('native ring uses MediaPlayer and setAlarmClock', () {
+  test('native ring uses MediaPlayer, STREAM_MUSIC and setAlarmClock', () {
     final scheduler = File(
       'android/app/src/main/kotlin/cn/wumin/clock/AlarmScheduler.kt',
     ).readAsStringSync();
@@ -76,6 +88,11 @@ void main() {
       'android/app/src/main/kotlin/cn/wumin/clock/RingPlayer.kt',
     ).readAsStringSync();
     expect(player, contains('MediaPlayer'));
+    expect(player, contains('STREAM_MUSIC'));
+    expect(player, contains('isLooping = true'));
+    expect(player, contains('R.raw.radar'));
+    expect(player, contains('flutter_assets/assets/sounds/'));
     expect(player, isNot(contains('AudioTrack')));
+    expect(player, isNot(contains('SystemSound')));
   });
 }

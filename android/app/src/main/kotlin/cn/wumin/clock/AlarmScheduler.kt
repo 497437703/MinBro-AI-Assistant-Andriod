@@ -23,6 +23,22 @@ object AlarmScheduler {
     fun localTimezoneDisplayName(): String =
         java.util.TimeZone.getDefault().getDisplayName(false, java.util.TimeZone.LONG)
 
+    /** Civil wall clock from [java.util.TimeZone.getDefault], same source as alarms. */
+    fun wallClock(): Map<String, Int> {
+        val cal = Calendar.getInstance()
+        val javaDow = cal.get(Calendar.DAY_OF_WEEK)
+        val dartWeekday = if (javaDow == Calendar.SUNDAY) 7 else javaDow - 1
+        return mapOf(
+            "year" to cal.get(Calendar.YEAR),
+            "month" to cal.get(Calendar.MONTH) + 1,
+            "day" to cal.get(Calendar.DAY_OF_MONTH),
+            "hour" to cal.get(Calendar.HOUR_OF_DAY),
+            "minute" to cal.get(Calendar.MINUTE),
+            "second" to cal.get(Calendar.SECOND),
+            "weekday" to dartWeekday,
+        )
+    }
+
     fun saveAndSchedule(context: Context, alarmsJson: String, timerJson: String?) {
         val root = JSONObject()
         root.put("v", 1)
@@ -60,9 +76,6 @@ object AlarmScheduler {
     }
 
     fun ringNow(context: Context, kind: String, id: String, label: String, soundId: String) {
-        if (RingPlayer.isPlaying && RingPlayer.currentId == id) {
-            return
-        }
         AlarmReceiver.fire(context, kind, id, label, soundId)
     }
 

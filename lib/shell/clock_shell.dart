@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/ui/assistant_tab.dart';
+import 'package:tablet_clock/ring/ring_screen.dart';
 import 'package:tablet_clock/state/clock_state.dart';
 import 'package:tablet_clock/tabs/alarm/alarm_tab.dart';
 import 'package:tablet_clock/tabs/stopwatch/stopwatch_tab.dart';
@@ -7,7 +10,7 @@ import 'package:tablet_clock/tabs/timer/timer_tab.dart';
 import 'package:tablet_clock/tabs/world_clock/world_clock_tab.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-class ClockShell extends StatelessWidget {
+class ClockShell extends StatefulWidget {
   const ClockShell({super.key, required this.state});
 
   final ClockState state;
@@ -21,30 +24,73 @@ class ClockShell extends StatelessWidget {
   ];
 
   @override
+  State<ClockShell> createState() => _ClockShellState();
+}
+
+class _ClockShellState extends State<ClockShell> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      unawaited(widget.state.tickClock());
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) {
         return Scaffold(
           backgroundColor: ClockColors.bg,
-          body: Column(
+          body: Stack(
             children: [
-              Expanded(
-                child: IndexedStack(
-                  index: state.tabIndex,
-                  children: [
-                    AssistantTab(assistant: state.assistant),
-                    WorldClockTab(state: state),
-                    AlarmTab(state: state),
-                    StopwatchTab(state: state),
-                    TimerTab(state: state),
-                  ],
+              Column(
+                children: [
+                  Expanded(
+                    child: IndexedStack(
+                      index: state.tabIndex,
+                      children: [
+                        AssistantTab(
+                          assistant: state.assistant,
+                          bridge: state.bridge,
+                        ),
+                        WorldClockTab(state: state),
+                        AlarmTab(state: state),
+                        StopwatchTab(state: state),
+                        TimerTab(state: state),
+                      ],
+                    ),
+                  ),
+                  _TabBar(
+                    index: state.tabIndex,
+                    onSelect: state.selectTab,
+                  ),
+                ],
+              ),
+              if (state.isRinging)
+                Positioned.fill(
+                  child: RingScreen(
+                    kind: state.ringKind ?? 'alarm',
+                    id: state.ringId ?? '',
+                    label: state.ringLabel ?? '',
+                    soundId: state.ringSoundId ?? 'radar',
+                    bridge: state.bridge,
+                    onClosed: () {
+                      unawaited(state.closeRing());
+                      state.markTimerConsumed();
+                    },
+                  ),
                 ),
-              ),
-              _TabBar(
-                index: state.tabIndex,
-                onSelect: state.selectTab,
-              ),
             ],
           ),
         );

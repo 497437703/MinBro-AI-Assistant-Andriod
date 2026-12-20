@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:tablet_clock/assistant/backend_store.dart';
+import 'package:tablet_clock/assistant/calendar_command.dart';
 import 'package:tablet_clock/assistant/dify_client.dart';
 import 'package:tablet_clock/assistant/home_assistant.dart';
 import 'package:tablet_clock/assistant/home_command.dart';
@@ -13,6 +14,7 @@ import 'package:tablet_clock/assistant/openai_client.dart';
 import 'package:tablet_clock/assistant/session_store.dart';
 import 'package:tablet_clock/assistant/tutor.dart';
 import 'package:tablet_clock/assistant/voice_bridge.dart';
+import 'package:tablet_clock/assistant/wake_keywords.dart';
 import 'package:tablet_clock/assistant/weather.dart';
 import 'package:tablet_clock/assistant/xiaozhi_client.dart';
 import 'package:tablet_clock/data/json_store.dart';
@@ -44,7 +46,8 @@ class AssistantState extends ChangeNotifier {
 
   TalkPhase phase = TalkPhase.idle;
   FaceMood mood = FaceMood.calm;
-  String statusLine = '轻触说话，或到设置里打开唤醒词';
+  String statusLine = '可以说唤醒词，或点麦克风开始对话';
+  bool conversationOpen = false;
   WeatherNow? weatherNow;
   bool weatherFailed = false;
   List<AgendaEvent> todayEvents = const [];
@@ -106,7 +109,7 @@ class AssistantState extends ChangeNotifier {
       unawaited(onWake());
     };
     voice.onSpeech = (text, {required isFinal}) {
-      if (isFinal) unawaited(submitUserText(text));
+      if (isFinal && conversationOpen) unawaited(submitUserText(text));
     };
     voice.onStatus = (message) {
       statusLine = message;
@@ -167,50 +170,55 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> _maybeStartWake() async {
+    if (conversationOpen) return;
     if (!prefs.wakeEnabled) {
       await voice.stop();
       wakeReady = false;
       return;
     }
-    final available = await voice.isAvailable();
-    if (!available) {
-      wakeReady = false;
-      statusLine = '这台系统没有语音识别。点按输入，或按住说话。';
-      notifyListeners();
-      return;
-    }
-    await voice.startWake(prefs.wakePhrase);
+    await voice.startWake(
+      prefs.wakePhrase,
+      encoded: encodeWakeKeywords(prefs.wakePhrase),
+    );
     wakeReady = true;
-    statusLine = '可以说「${prefs.wakePhrase}」，或点按输入';
+    statusLine = '可以说「${prefs.wakePhrase}」，或点麦克风开始对话';
     notifyListeners();
   }
 
   Future<void> onWake() async {
-    if (phase != TalkPhase.idle) return;
+    if (conversationOpen && phase != TalkPhase.idle) return;
+    conversationOpen = true;
     phase = TalkPhase.listening;
     mood = FaceMood.listening;
-    statusLine = '在听…';
-    notifyListeners();
-    await voice.startDictation();
-  }
-
-  Future<void> beginHoldTalk() async {
-    phase = TalkPhase.listening;
-    mood = FaceMood.listening;
-    statusLine = '松手发送';
+    statusLine = '在听…说完即可，不用按着';
     notifyListeners();
     await voice.stop();
-    await voice.startDictation();
+    await voice.startConversation();
   }
 
-  Future<void> endHoldTalk() async {
-    await voice.stop();
-    if (phase == TalkPhase.listening) {
-      phase = TalkPhase.idle;
-      mood = FaceMood.calm;
-      notifyListeners();
+  Future<void> toggleConversation() async {
+    if (conversationOpen) {
+      await endConversation();
+    } else {
+      await onWake();
     }
+  }
+
+  Future<void> endConversation() async {
+    conversationOpen = false;
+    phase = TalkPhase.idle;
+    mood = FaceMood.calm;
+    statusLine = wakeReady ? '可以说「${prefs.wakePhrase}」' : '点按输入';
+    notifyListeners();
+    await voice.stop();
     await _maybeStartWake();
+  }
+
+  Future<void> setWeatherCity(String city) async {
+    prefs.weatherCity = city.trim().isEmpty ? kDefaultWeatherCity : city.trim();
+    await backends.save();
+    await refreshSidePanels();
+    notifyListeners();
   }
 
   Future<ChatSession> ensureSession({String? backendId}) async {
@@ -237,8 +245,18 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> submitUserText(String raw) async {
-    final text = raw.trim();
+    var text = raw.trim();
     if (text.isEmpty) return;
+    final wake = prefs.wakePhrase.trim();
+    if (wake.isNotEmpty &&
+        (text == wake || (text.endsWith(wake) && text.length <= wake.length + 2))) {
+      if (!conversationOpen) {
+        await onWake();
+        return;
+      }
+      text = text.replaceAll(wake, '').trim();
+      if (text.isEmpty) return;
+    }
     lastError = null;
     phase = TalkPhase.thinking;
     mood = FaceMood.thinking;
@@ -270,7 +288,15 @@ class AssistantState extends ChangeNotifier {
       mood = FaceMood.speaking;
       statusLine = reply.length > 24 ? '${reply.substring(0, 24)}…' : reply;
       notifyListeners();
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (conversationOpen) {
+        phase = TalkPhase.listening;
+        mood = FaceMood.listening;
+        statusLine = '在听…继续说即可';
+        notifyListeners();
+        await voice.startConversation();
+        return;
+      }
       phase = TalkPhase.idle;
       mood = FaceMood.calm;
       statusLine = wakeReady ? '可以说「${prefs.wakePhrase}」' : '点按输入';
@@ -281,7 +307,13 @@ class AssistantState extends ChangeNotifier {
       statusLine = '没能回复，请检查模型配置';
     }
     notifyListeners();
-    await _maybeStartWake();
+    if (conversationOpen) {
+      phase = TalkPhase.listening;
+      mood = FaceMood.listening;
+      await voice.startConversation();
+    } else {
+      await _maybeStartWake();
+    }
   }
 
   Future<String> _route(String text, ChatSession current) async {
@@ -289,7 +321,7 @@ class AssistantState extends ChangeNotifier {
     if (command != null && prefs.ha.isReady) {
       final matches = devicesForCommand(devices, command);
       if (matches.isEmpty) {
-        return command.kind == HomeDeviceKind.light ? '没有找到灯。' : '没有找到窗帘。';
+        return '没有找到${command.kind.labelZh}。请到设置 → 物联控制 检查 Home Assistant。';
       }
       for (final device in matches) {
         await home.apply(prefs.ha, device, command.action);
@@ -298,6 +330,11 @@ class AssistantState extends ChangeNotifier {
       mood = FaceMood.happy;
       final verb = command.action == HomeDeviceAction.turnOn ? '已打开' : '已关上';
       return '$verb ${matches.map((d) => d.name).join('、')}。';
+    }
+
+    final agenda = parseAgendaCommand(text, now: DateTime.now());
+    if (agenda != null) {
+      return _applyAgenda(agenda);
     }
 
     final backend = prefs.active;
@@ -382,6 +419,55 @@ class AssistantState extends ChangeNotifier {
               );
         _xiaozhi = client;
         return client.sendText(text);
+    }
+  }
+
+  Future<String> _applyAgenda(AgendaCommand command) async {
+    final now = DateTime.now();
+    switch (command.op) {
+      case AgendaOp.create:
+        final start = command.start ?? now;
+        final title = (command.title ?? '提醒').trim();
+        await agenda.add(title: title, start: start);
+        await refreshSidePanels();
+        mood = FaceMood.happy;
+        return '已添加 ${formatAgendaTime(start)} $title';
+      case AgendaOp.delete:
+        if (command.allToday || command.title == null || command.title!.isEmpty) {
+          if (todayEvents.isEmpty) return '今天没有日程。';
+          final n = todayEvents.length;
+          for (final event in List<AgendaEvent>.from(todayEvents)) {
+            await agenda.remove(event.id);
+          }
+          await refreshSidePanels();
+          mood = FaceMood.happy;
+          return '已删除今天的 $n 条日程';
+        }
+        final needle = command.title!;
+        final matches = todayEvents
+            .where((e) => e.title.contains(needle) || needle.contains(e.title))
+            .toList();
+        if (matches.isEmpty) return '没有找到「$needle」这条日程。';
+        for (final event in matches) {
+          await agenda.remove(event.id);
+        }
+        await refreshSidePanels();
+        mood = FaceMood.happy;
+        return '已删除 ${matches.map((e) => e.title).join('、')}';
+      case AgendaOp.update:
+        final needle = command.title;
+        final pool = needle == null || needle.isEmpty
+            ? todayEvents
+            : todayEvents
+                .where((e) => e.title.contains(needle) || needle.contains(e.title))
+                .toList();
+        if (pool.isEmpty) return '没有找到要改的日程。';
+        final event = pool.first;
+        final next = event.copyWith(start: command.start ?? event.start);
+        await agenda.replace(next);
+        await refreshSidePanels();
+        mood = FaceMood.happy;
+        return '已把「${event.title}」改到 ${formatAgendaTime(next.start)}';
     }
   }
 

@@ -39,6 +39,8 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
@@ -51,4 +53,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // JNI loaded only when SherpaVoice starts after first frame.
+    implementation(files("libs/sherpa-onnx.aar"))
 }
