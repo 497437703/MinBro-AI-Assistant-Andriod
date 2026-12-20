@@ -29,6 +29,7 @@ void main() {
     expect(pubspec, isNot(contains('flutter_pcm_player')));
     expect(pubspec, isNot(contains('flutter_blue_plus')));
     expect(pubspec, contains('NotoSansSC'));
+    expect(pubspec, contains('assets/character/'));
   });
 
   test('main() does not init audio or mic before runApp', () {
@@ -42,6 +43,25 @@ void main() {
     expect(before, isNot(contains('flutter_pcm_player')));
     expect(before, isNot(contains('opus')));
     expect(main, contains('immersiveSticky'));
+    expect(before, isNot(contains('VoiceBridge')));
+    expect(before, isNot(contains('SpeechRecognizer')));
+    expect(before, isNot(contains('RECORD_AUDIO')));
+  });
+
+  test('wake word starts only after first frame, via VoiceBridge', () {
+    final tab = File('lib/assistant/ui/assistant_tab.dart').readAsStringSync();
+    expect(tab, contains('addPostFrameCallback'));
+    expect(tab, contains('bootstrapAfterFirstFrame'));
+
+    final state = File('lib/assistant/assistant_state.dart').readAsStringSync();
+    expect(state, contains('startWake'));
+    expect(state, isNot(contains('sherpa')));
+
+    final kotlin = File(
+      'android/app/src/main/kotlin/cn/wumin/clock/VoiceBridge.kt',
+    ).readAsStringSync();
+    expect(kotlin, contains('SpeechRecognizer'));
+    expect(kotlin, contains('startWake'));
   });
 
   test('native ring uses MediaPlayer and setAlarmClock', () {

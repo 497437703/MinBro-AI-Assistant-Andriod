@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tablet_clock/assistant/assistant_state.dart';
 import 'package:tablet_clock/data/alarm_store.dart';
 import 'package:tablet_clock/data/device_zone.dart';
 import 'package:tablet_clock/data/json_store.dart';
@@ -17,6 +18,7 @@ class ClockState extends ChangeNotifier {
     required this.stopwatch,
     required this.deviceZone,
     required this.bridge,
+    required this.assistant,
     ElapsedClock? elapsed,
   }) : elapsed = elapsed ?? ElapsedClock();
 
@@ -27,6 +29,7 @@ class ClockState extends ChangeNotifier {
   final StopwatchController stopwatch;
   final DeviceZone deviceZone;
   final AlarmBridge bridge;
+  final AssistantState assistant;
   final ElapsedClock elapsed;
 
   int tabIndex = 0;
@@ -37,6 +40,7 @@ class ClockState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final store = PrefsJsonStore(prefs);
     final bridge = AlarmBridge();
+    final assistant = await AssistantState.load(store);
     final state = ClockState(
       store: store,
       alarms: AlarmStore(store),
@@ -45,6 +49,7 @@ class ClockState extends ChangeNotifier {
       stopwatch: StopwatchController(),
       deviceZone: await DeviceZone.detect(bridge: bridge),
       bridge: bridge,
+      assistant: assistant,
     );
     await state.alarms.load();
     await state.timer.load();
@@ -63,6 +68,7 @@ class ClockState extends ChangeNotifier {
       stopwatch: StopwatchController(),
       deviceZone: zone ?? DeviceZone.unknown(),
       bridge: bridge ?? AlarmBridge.noop,
+      assistant: AssistantState.memory(store: store),
       elapsed: ElapsedClock(),
     );
   }

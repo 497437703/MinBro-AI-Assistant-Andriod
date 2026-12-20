@@ -1,0 +1,409 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:tablet_clock/assistant/backend_store.dart';
+import 'package:tablet_clock/assistant/dify_client.dart';
+import 'package:tablet_clock/assistant/home_assistant.dart';
+import 'package:tablet_clock/assistant/home_command.dart';
+import 'package:tablet_clock/assistant/knowledge_store.dart';
+import 'package:tablet_clock/assistant/models.dart';
+import 'package:tablet_clock/assistant/openai_client.dart';
+import 'package:tablet_clock/assistant/session_store.dart';
+import 'package:tablet_clock/assistant/tutor.dart';
+import 'package:tablet_clock/assistant/voice_bridge.dart';
+import 'package:tablet_clock/assistant/weather.dart';
+import 'package:tablet_clock/assistant/xiaozhi_client.dart';
+import 'package:tablet_clock/data/json_store.dart';
+
+enum TalkPhase { idle, listening, thinking, speaking }
+
+class AssistantState extends ChangeNotifier {
+  AssistantState({
+    required this.backends,
+    required this.sessions,
+    required this.knowledge,
+    required this.agenda,
+    required this.home,
+    required this.weather,
+    required this.voice,
+    this.startBackground = false,
+    this.httpClient,
+  });
+
+  final BackendStore backends;
+  final SessionStore sessions;
+  final KnowledgeStore knowledge;
+  final AgendaStore agenda;
+  final HomeAssistantClient home;
+  final WeatherClient weather;
+  final VoiceBridge voice;
+  final bool startBackground;
+  final http.Client? httpClient;
+
+  TalkPhase phase = TalkPhase.idle;
+  FaceMood mood = FaceMood.calm;
+  String statusLine = '轻触说话，或到设置里打开唤醒词';
+  WeatherNow? weatherNow;
+  bool weatherFailed = false;
+  List<AgendaEvent> todayEvents = const [];
+  List<HaDevice> devices = const [];
+  List<KnowledgeDoc> docs = const [];
+  ChatSession? session;
+  bool wakeReady = false;
+  String? lastError;
+  bool _bootstrapped = false;
+  XiaozhiClient? _xiaozhi;
+  final Map<String, OpenAiCompatClient> _openAi = {};
+
+  AssistantPrefs get prefs => backends.prefs;
+
+  static Future<AssistantState> load(JsonStore store) async {
+    final backends = BackendStore(store);
+    final sessions = SessionStore(store);
+    await backends.load();
+    await sessions.load();
+    final state = AssistantState(
+      backends: backends,
+      sessions: sessions,
+      knowledge: KnowledgeStore(store),
+      agenda: AgendaStore(store),
+      home: HomeAssistantClient(),
+      weather: WeatherClient(),
+      voice: VoiceBridge(),
+      startBackground: true,
+    );
+    await state._restoreSession();
+    state.docs = await state.knowledge.load();
+    return state;
+  }
+
+  static AssistantState memory({JsonStore? store}) {
+    final json = store ?? MemoryJsonStore();
+    return AssistantState(
+      backends: BackendStore(json),
+      sessions: SessionStore(json),
+      knowledge: KnowledgeStore(json),
+      agenda: AgendaStore(json),
+      home: HomeAssistantClient(client: http.Client()),
+      weather: WeatherClient(client: http.Client()),
+      voice: VoiceBridge(),
+      startBackground: false,
+    );
+  }
+
+  Future<void> _restoreSession() async {
+    final id = prefs.activeSessionId;
+    session = id.isEmpty ? null : sessions.byId(id);
+  }
+
+  Future<void> bootstrapAfterFirstFrame() async {
+    if (!startBackground || _bootstrapped) return;
+    _bootstrapped = true;
+    voice.attach();
+    voice.onWake = () {
+      unawaited(onWake());
+    };
+    voice.onSpeech = (text, {required isFinal}) {
+      if (isFinal) unawaited(submitUserText(text));
+    };
+    voice.onStatus = (message) {
+      statusLine = message;
+      notifyListeners();
+    };
+    await refreshSidePanels();
+    await _maybeStartWake();
+  }
+
+  Future<void> refreshSidePanels() async {
+    docs = await knowledge.load();
+    final events = await agenda.load();
+    final now = DateTime.now();
+    todayEvents = events
+        .where(
+          (e) =>
+              e.start.year == now.year &&
+              e.start.month == now.month &&
+              e.start.day == now.day,
+        )
+        .toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    await _refreshWeather();
+    await _refreshHome();
+    notifyListeners();
+  }
+
+  Future<void> _refreshWeather() async {
+    final city = prefs.weatherCity.trim();
+    if (city.isEmpty) {
+      weatherNow = null;
+      weatherFailed = false;
+      return;
+    }
+    final cachedRaw = await backends.store.read('clock_weather_cache');
+    final cached = WeatherNow.tryParse(cachedRaw ?? '');
+    if (cached != null && cached.query == city) weatherNow = cached;
+    try {
+      final now = await weather.fetch(city);
+      weatherNow = now;
+      weatherFailed = false;
+      await backends.store.write('clock_weather_cache', jsonEncode(now.toJson()));
+    } catch (_) {
+      weatherFailed = weatherNow == null;
+    }
+  }
+
+  Future<void> _refreshHome() async {
+    if (!prefs.ha.isReady) {
+      devices = const [];
+      return;
+    }
+    try {
+      devices = await home.listDevices(prefs.ha);
+    } catch (_) {
+      // Keep last list.
+    }
+  }
+
+  Future<void> _maybeStartWake() async {
+    if (!prefs.wakeEnabled) {
+      await voice.stop();
+      wakeReady = false;
+      return;
+    }
+    final available = await voice.isAvailable();
+    if (!available) {
+      wakeReady = false;
+      statusLine = '这台系统没有语音识别。点按输入，或按住说话。';
+      notifyListeners();
+      return;
+    }
+    await voice.startWake(prefs.wakePhrase);
+    wakeReady = true;
+    statusLine = '可以说「${prefs.wakePhrase}」，或点按输入';
+    notifyListeners();
+  }
+
+  Future<void> onWake() async {
+    if (phase != TalkPhase.idle) return;
+    phase = TalkPhase.listening;
+    mood = FaceMood.listening;
+    statusLine = '在听…';
+    notifyListeners();
+    await voice.startDictation();
+  }
+
+  Future<void> beginHoldTalk() async {
+    phase = TalkPhase.listening;
+    mood = FaceMood.listening;
+    statusLine = '松手发送';
+    notifyListeners();
+    await voice.stop();
+    await voice.startDictation();
+  }
+
+  Future<void> endHoldTalk() async {
+    await voice.stop();
+    if (phase == TalkPhase.listening) {
+      phase = TalkPhase.idle;
+      mood = FaceMood.calm;
+      notifyListeners();
+    }
+    await _maybeStartWake();
+  }
+
+  Future<ChatSession> ensureSession({String? backendId}) async {
+    final id = backendId ?? prefs.active?.id ?? '';
+    var current = session;
+    if (current == null || (id.isNotEmpty && current.backendId != id)) {
+      current = await sessions.create(backendId: id);
+      session = current;
+      prefs.activeSessionId = current.id;
+      await backends.save();
+    }
+    return current;
+  }
+
+  Future<void> newConversation() async {
+    final backendId = prefs.active?.id ?? '';
+    session = await sessions.create(backendId: backendId);
+    prefs.activeSessionId = session!.id;
+    await backends.save();
+    mood = FaceMood.calm;
+    phase = TalkPhase.idle;
+    statusLine = '新对话已开始';
+    notifyListeners();
+  }
+
+  Future<void> submitUserText(String raw) async {
+    final text = raw.trim();
+    if (text.isEmpty) return;
+    lastError = null;
+    phase = TalkPhase.thinking;
+    mood = FaceMood.thinking;
+    statusLine = '在想…';
+    notifyListeners();
+
+    final current = await ensureSession();
+    current.turns.add(
+      ChatTurn(id: newId(), role: SessionRole.user, text: text, at: DateTime.now()),
+    );
+    if (current.title == '新对话') {
+      current.title = text.length > 16 ? '${text.substring(0, 16)}…' : text;
+    }
+    await sessions.touch(current);
+    notifyListeners();
+
+    try {
+      final reply = await _route(text, current);
+      current.turns.add(
+        ChatTurn(
+          id: newId(),
+          role: SessionRole.assistant,
+          text: reply,
+          at: DateTime.now(),
+        ),
+      );
+      await sessions.touch(current);
+      phase = TalkPhase.speaking;
+      mood = FaceMood.speaking;
+      statusLine = reply.length > 24 ? '${reply.substring(0, 24)}…' : reply;
+      notifyListeners();
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      phase = TalkPhase.idle;
+      mood = FaceMood.calm;
+      statusLine = wakeReady ? '可以说「${prefs.wakePhrase}」' : '点按输入';
+    } catch (error) {
+      lastError = error.toString();
+      phase = TalkPhase.idle;
+      mood = FaceMood.sad;
+      statusLine = '没能回复，请检查模型配置';
+    }
+    notifyListeners();
+    await _maybeStartWake();
+  }
+
+  Future<String> _route(String text, ChatSession current) async {
+    final command = parseHomeCommand(text);
+    if (command != null && prefs.ha.isReady) {
+      final matches = devicesForCommand(devices, command);
+      if (matches.isEmpty) {
+        return command.kind == HomeDeviceKind.light ? '没有找到灯。' : '没有找到窗帘。';
+      }
+      for (final device in matches) {
+        await home.apply(prefs.ha, device, command.action);
+      }
+      await _refreshHome();
+      mood = FaceMood.happy;
+      final verb = command.action == HomeDeviceAction.turnOn ? '已打开' : '已关上';
+      return '$verb ${matches.map((d) => d.name).join('、')}。';
+    }
+
+    final backend = prefs.active;
+    if (backend == null) {
+      throw Exception('还没有配置 AI 模型。打开设置 → AI模型 或 小智。');
+    }
+    return _askBackend(backend, text, current.id);
+  }
+
+  Future<String> askTutor(String text) async {
+    final target = resolveTutor(
+      preference: prefs.tutorPreference,
+      difyIds: prefs.ofKind(BackendKind.dify).map((b) => b.id).toList(),
+      xiaozhiIds: prefs.xiaozhi.map((b) => b.id).toList(),
+    );
+    if (target.source == TutorSource.local) {
+      final hits = searchKnowledge(text, docs);
+      if (hits.isEmpty) {
+        return '本机知识库没有找到相关段落。请在家教页添加文档。';
+      }
+      return hits.map((h) => '《${h.title}》\n${h.excerpt}').join('\n\n');
+    }
+    AssistantBackend? backend;
+    for (final item in prefs.backends) {
+      if (item.id == target.backendId) backend = item;
+    }
+    if (backend == null) {
+      return '家教目标还没有配置。';
+    }
+    final current = await ensureSession(backendId: backend.id);
+    return _askBackend(backend, text, current.id);
+  }
+
+  Future<String> _askBackend(
+    AssistantBackend backend,
+    String text,
+    String sessionId,
+  ) async {
+    switch (backend.kind) {
+      case BackendKind.dify:
+        final client = DifyClient(
+          apiKey: backend.apiKey,
+          apiUrl: backend.baseUrl.isEmpty ? backend.kind.defaultBaseUrl : backend.baseUrl,
+          userId: 'clock-$sessionId',
+          conversationIds: prefs.difyConversationIds,
+          httpClient: httpClient,
+        );
+        final answer = await client.send(message: text, sessionId: sessionId);
+        await backends.save();
+        return answer;
+      case BackendKind.minimax:
+      case BackendKind.chatgpt:
+      case BackendKind.doubao:
+      case BackendKind.gemini:
+        final client = _openAi.putIfAbsent(
+          backend.id,
+          () => OpenAiCompatClient(
+            apiKey: backend.apiKey,
+            baseUrl: openAiCompatUrl(backend),
+            model: openAiCompatModel(backend),
+            httpClient: httpClient,
+          ),
+        );
+        return client.send(message: text, sessionId: sessionId);
+      case BackendKind.xiaozhi:
+        final existing = _xiaozhi;
+        final client = (existing != null &&
+                existing.websocketUrl ==
+                    (backend.baseUrl.isEmpty
+                        ? backend.kind.defaultBaseUrl
+                        : backend.baseUrl))
+            ? existing
+            : XiaozhiClient(
+                websocketUrl: backend.baseUrl.isEmpty
+                    ? backend.kind.defaultBaseUrl
+                    : backend.baseUrl,
+                macAddress: backend.macAddress.isEmpty
+                    ? syntheticMac(backend.id)
+                    : backend.macAddress,
+                token: backend.token,
+                language: prefs.voiceLanguage,
+              );
+        _xiaozhi = client;
+        return client.sendText(text);
+    }
+  }
+
+  Future<void> toggleDevice(HaDevice device) async {
+    if (!prefs.ha.isReady) return;
+    final action = device.isOn ? HomeDeviceAction.turnOff : HomeDeviceAction.turnOn;
+    await home.apply(prefs.ha, device, action);
+    await _refreshHome();
+    notifyListeners();
+  }
+
+  Future<void> savePrefs() async {
+    await backends.save();
+    await _maybeStartWake();
+    await refreshSidePanels();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    unawaited(voice.stop());
+    unawaited(_xiaozhi?.disconnect() ?? Future<void>.value());
+    super.dispose();
+  }
+}

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tablet_clock/assistant/ui/assistant_tab.dart';
 import 'package:tablet_clock/state/clock_state.dart';
 import 'package:tablet_clock/tabs/alarm/alarm_tab.dart';
 import 'package:tablet_clock/tabs/stopwatch/stopwatch_tab.dart';
@@ -12,6 +13,7 @@ class ClockShell extends StatelessWidget {
   final ClockState state;
 
   static const _tabs = [
+    (icon: Icons.record_voice_over, label: '助手'),
     (icon: Icons.language, label: '世界时钟'),
     (icon: Icons.alarm, label: '闹钟'),
     (icon: Icons.timer, label: '秒表'),
@@ -31,6 +33,7 @@ class ClockShell extends StatelessWidget {
                 child: IndexedStack(
                   index: state.tabIndex,
                   children: [
+                    AssistantTab(assistant: state.assistant),
                     WorldClockTab(state: state),
                     AlarmTab(state: state),
                     StopwatchTab(state: state),

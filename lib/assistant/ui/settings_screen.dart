@@ -1,0 +1,484 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:tablet_clock/assistant/assistant_state.dart';
+import 'package:tablet_clock/assistant/models.dart';
+import 'package:tablet_clock/assistant/xiaozhi_client.dart';
+import 'package:tablet_clock/theme/clock_theme.dart';
+
+class AssistantSettingsScreen extends StatefulWidget {
+  const AssistantSettingsScreen({super.key, required this.assistant});
+
+  final AssistantState assistant;
+
+  @override
+  State<AssistantSettingsScreen> createState() => _AssistantSettingsScreenState();
+}
+
+class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  late final TextEditingController _phrase;
+  late final TextEditingController _city;
+  late final TextEditingController _haUrl;
+  late final TextEditingController _haToken;
+
+  AssistantState get assistant => widget.assistant;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 3, vsync: this);
+    final prefs = assistant.prefs;
+    _phrase = TextEditingController(text: prefs.wakePhrase);
+    _city = TextEditingController(text: prefs.weatherCity);
+    _haUrl = TextEditingController(text: prefs.haUrl);
+    _haToken = TextEditingController(text: prefs.haToken);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _phrase.dispose();
+    _city.dispose();
+    _haUrl.dispose();
+    _haToken.dispose();
+    super.dispose();
+  }
+
+  Future<void> _persist() async {
+    assistant.prefs.wakePhrase =
+        _phrase.text.trim().isEmpty ? '小智' : _phrase.text.trim();
+    assistant.prefs.weatherCity = _city.text.trim();
+    assistant.prefs.haUrl = _haUrl.text.trim();
+    assistant.prefs.haToken = _haToken.text.trim();
+    await assistant.savePrefs();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('助手设置'),
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: '通用'),
+            Tab(text: 'AI模型'),
+            Tab(text: '小智'),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          _GeneralTab(
+            assistant: assistant,
+            phrase: _phrase,
+            city: _city,
+            haUrl: _haUrl,
+            haToken: _haToken,
+            onSave: _persist,
+          ),
+          _ModelsTab(assistant: assistant, onChanged: () => setState(() {})),
+          _XiaozhiTab(assistant: assistant, onChanged: () => setState(() {})),
+        ],
+      ),
+    );
+  }
+}
+
+class _GeneralTab extends StatelessWidget {
+  const _GeneralTab({
+    required this.assistant,
+    required this.phrase,
+    required this.city,
+    required this.haUrl,
+    required this.haToken,
+    required this.onSave,
+  });
+
+  final AssistantState assistant;
+  final TextEditingController phrase;
+  final TextEditingController city;
+  final TextEditingController haUrl;
+  final TextEditingController haToken;
+  final Future<void> Function() onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = assistant.prefs;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        SwitchListTile(
+          title: const Text('唤醒词'),
+          subtitle: const Text(
+            '首帧之后才打开系统语音识别。不加载 sherpa-onnx，也不在启动路径上打开麦克风。若本机没有识别器，请点按输入。',
+          ),
+          value: prefs.wakeEnabled,
+          onChanged: (value) async {
+            prefs.wakeEnabled = value;
+            await onSave();
+          },
+        ),
+        TextField(
+          controller: phrase,
+          decoration: const InputDecoration(
+            labelText: '唤醒短语',
+            helperText: '默认「小智」。用中文短词。',
+          ),
+          onSubmitted: (_) => onSave(),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: city,
+          decoration: const InputDecoration(
+            labelText: '天气城市',
+            helperText: '只用于 Open-Meteo，不是时区。留空则不显示天气。时钟始终跟平板系统时区。',
+          ),
+          onSubmitted: (_) => onSave(),
+        ),
+        const SizedBox(height: 16),
+        const Text('Home Assistant', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        const Text(
+          '填写地址和长期访问令牌。助手页列出灯和窗帘，点一下调用 /api/services。本机不扫描局域网。',
+          style: TextStyle(color: ClockColors.secondary),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: haUrl,
+          decoration: const InputDecoration(labelText: '地址', hintText: 'http://192.168.1.10:8123'),
+          onSubmitted: (_) => onSave(),
+        ),
+        TextField(
+          controller: haToken,
+          decoration: const InputDecoration(labelText: '长期访问令牌'),
+          onSubmitted: (_) => onSave(),
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(onPressed: onSave, child: const Text('保存通用设置')),
+        ),
+        const SizedBox(height: 20),
+        const Text('家教', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        DropdownButton<String>(
+          value: prefs.tutorPreference,
+          items: const [
+            DropdownMenuItem(value: 'auto', child: Text('自动（Dify → 小智 → 本机）')),
+            DropdownMenuItem(value: 'dify', child: Text('Dify')),
+            DropdownMenuItem(value: 'xiaozhi', child: Text('小智')),
+            DropdownMenuItem(value: 'local', child: Text('本机知识库')),
+          ],
+          onChanged: (value) async {
+            if (value == null) return;
+            prefs.tutorPreference = value;
+            await onSave();
+          },
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          '时区：本机时钟使用系统时区，不在应用里钉死城市。',
+          style: TextStyle(color: ClockColors.secondary),
+        ),
+      ],
+    );
+  }
+}
+
+class _ModelsTab extends StatelessWidget {
+  const _ModelsTab({required this.assistant, required this.onChanged});
+
+  final AssistantState assistant;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const kinds = [
+      BackendKind.dify,
+      BackendKind.minimax,
+      BackendKind.chatgpt,
+      BackendKind.doubao,
+      BackendKind.gemini,
+    ];
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        for (final kind in kinds) ...[
+          _KindCard(
+            title: kind.label,
+            subtitle: kind.settingsHint,
+            backends: assistant.prefs.ofKind(kind),
+            activeId: assistant.prefs.activeBackendId,
+            onAdd: () => _edit(context, kind: kind),
+            onEdit: (backend) => _edit(context, kind: kind, existing: backend),
+            onDelete: (backend) async {
+              await assistant.backends.remove(backend.id);
+              onChanged();
+            },
+            onSelect: (backend) async {
+              await assistant.backends.select(backend.id);
+              onChanged();
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _edit(
+    BuildContext context, {
+    required BackendKind kind,
+    AssistantBackend? existing,
+  }) async {
+    final name = TextEditingController(text: existing?.name ?? kind.label);
+    final key = TextEditingController(text: existing?.apiKey ?? '');
+    final url = TextEditingController(
+      text: existing?.baseUrl.isNotEmpty == true
+          ? existing!.baseUrl
+          : kind.defaultBaseUrl,
+    );
+    final model = TextEditingController(
+      text: existing?.model.isNotEmpty == true
+          ? existing!.model
+          : kind.defaultModel,
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: ClockColors.surface,
+        title: Text(existing == null ? '添加${kind.label}' : '编辑${kind.label}'),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: name, decoration: const InputDecoration(labelText: '名称')),
+              TextField(controller: url, decoration: const InputDecoration(labelText: '地址')),
+              TextField(controller: key, decoration: const InputDecoration(labelText: 'API Key')),
+              if (kind != BackendKind.dify)
+                TextField(
+                  controller: model,
+                  decoration: InputDecoration(
+                    labelText: kind == BackendKind.doubao ? '推理接入点 ID' : '模型',
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
+        ],
+      ),
+    );
+    final saved = ok == true;
+    final next = AssistantBackend(
+      id: existing?.id ?? newId(),
+      kind: kind,
+      name: name.text.trim().isEmpty ? kind.label : name.text.trim(),
+      apiKey: key.text.trim(),
+      baseUrl: url.text.trim(),
+      model: model.text.trim(),
+    );
+    name.dispose();
+    key.dispose();
+    url.dispose();
+    model.dispose();
+    if (!saved) return;
+    await assistant.backends.upsert(next);
+    onChanged();
+  }
+}
+
+class _XiaozhiTab extends StatelessWidget {
+  const _XiaozhiTab({required this.assistant, required this.onChanged});
+
+  final AssistantState assistant;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = assistant.prefs.xiaozhi;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const Text(
+          '小智走独立 WebSocket，不和 Dify / MiniMax / ChatGPT / 豆包 / Gemini 混在同一套 HTTP 配置里。本机用文字 listen/detect，不在启动路径上播放 Opus。',
+          style: TextStyle(color: ClockColors.secondary),
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(
+            onPressed: () => _edit(context),
+            child: const Text('添加小智服务'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (list.isEmpty)
+          const Text('还没有小智配置')
+        else
+          for (final backend in list)
+            Card(
+              color: ClockColors.surface,
+              child: ListTile(
+                title: Text(backend.displayName),
+                subtitle: Text(backend.baseUrl),
+                selected: backend.id == assistant.prefs.activeBackendId,
+                onTap: () async {
+                  await assistant.backends.select(backend.id);
+                  onChanged();
+                },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.edit),
+                      onPressed: () => _edit(context, existing: backend),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: ClockColors.red),
+                      onPressed: () async {
+                        await assistant.backends.remove(backend.id);
+                        onChanged();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Future<void> _edit(BuildContext context, {AssistantBackend? existing}) async {
+    final name = TextEditingController(text: existing?.name ?? '小智');
+    final url = TextEditingController(
+      text: existing?.baseUrl.isNotEmpty == true
+          ? existing!.baseUrl
+          : BackendKind.xiaozhi.defaultBaseUrl,
+    );
+    final mac = TextEditingController(
+      text: existing?.macAddress.isNotEmpty == true
+          ? existing!.macAddress
+          : syntheticMac(existing?.id ?? newId()),
+    );
+    final token = TextEditingController(text: existing?.token ?? 'test-token');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: ClockColors.surface,
+        title: Text(existing == null ? '添加小智' : '编辑小智'),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: name, decoration: const InputDecoration(labelText: '名称')),
+              TextField(controller: url, decoration: const InputDecoration(labelText: 'WebSocket 地址')),
+              TextField(controller: mac, decoration: const InputDecoration(labelText: '设备 MAC')),
+              TextField(controller: token, decoration: const InputDecoration(labelText: 'Token')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
+        ],
+      ),
+    );
+    final saved = ok == true;
+    final next = AssistantBackend(
+      id: existing?.id ?? newId(),
+      kind: BackendKind.xiaozhi,
+      name: name.text.trim().isEmpty ? '小智' : name.text.trim(),
+      baseUrl: url.text.trim(),
+      macAddress: mac.text.trim(),
+      token: token.text.trim().isEmpty ? 'test-token' : token.text.trim(),
+    );
+    name.dispose();
+    url.dispose();
+    mac.dispose();
+    token.dispose();
+    if (!saved) return;
+    await assistant.backends.upsert(next);
+    onChanged();
+  }
+}
+
+class _KindCard extends StatelessWidget {
+  const _KindCard({
+    required this.title,
+    required this.subtitle,
+    required this.backends,
+    required this.activeId,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onSelect,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<AssistantBackend> backends;
+  final String activeId;
+  final VoidCallback onAdd;
+  final ValueChanged<AssistantBackend> onEdit;
+  final ValueChanged<AssistantBackend> onDelete;
+  final ValueChanged<AssistantBackend> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: ClockColors.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                const Spacer(),
+                IconButton(onPressed: onAdd, icon: const Icon(Icons.add, color: ClockColors.orange)),
+              ],
+            ),
+            Text(subtitle, style: const TextStyle(color: ClockColors.secondary, fontSize: 13)),
+            if (backends.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('还没有配置', style: TextStyle(color: ClockColors.secondary)),
+              )
+            else
+              for (final backend in backends)
+                ListTile(
+                  dense: true,
+                  title: Text(backend.displayName),
+                  subtitle: Text(
+                    backend.baseUrl,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  selected: backend.id == activeId,
+                  onTap: () => onSelect(backend),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(icon: const Icon(Icons.edit), onPressed: () => onEdit(backend)),
+                      IconButton(
+                        icon: const Icon(Icons.delete, color: ClockColors.red),
+                        onPressed: () => onDelete(backend),
+                      ),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
