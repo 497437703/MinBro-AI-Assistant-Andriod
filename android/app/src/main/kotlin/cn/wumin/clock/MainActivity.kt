@@ -31,6 +31,13 @@ class MainActivity : FlutterFragmentActivity() {
         calendarChannel.setMethodCallHandler { call, result ->
             DeviceCalendar.handle(this, call, result)
         }
+        val appsChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AppLauncher.CHANNEL,
+        )
+        appsChannel.setMethodCallHandler { call, result ->
+            AppLauncher.handle(this, call, result)
+        }
     }
 
     override fun onRequestPermissionsResult(

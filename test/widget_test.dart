@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tablet_clock/app.dart';
 import 'package:tablet_clock/assistant/civil_time.dart';
@@ -11,7 +12,7 @@ void main() {
   setUpAll(tzdata.initializeTimeZones);
 
   Future<void> pumpApp(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.physicalSize = const Size(800, 1280);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -41,7 +42,9 @@ void main() {
     await pumpApp(tester);
     expect(find.byKey(const ValueKey('assistant-input')), findsNothing);
     expect(find.byType(TextField), findsNothing);
-    expect(find.byKey(const ValueKey('assistant-mic')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-mic')), findsNothing);
+    expect(find.byIcon(Icons.mic), findsNothing);
+    expect(find.byIcon(Icons.mic_none), findsNothing);
     expect(find.byKey(const ValueKey('assistant-settings')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-weather-city')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-album')), findsOneWidget);
@@ -51,7 +54,7 @@ void main() {
     expect(find.textContaining('授权'), findsNothing);
     final albumBox = tester.getSize(find.byKey(const ValueKey('assistant-album')));
     expect(albumBox.width, albumBox.height);
-    expect(albumBox.width, inInclusiveRange(240, 400));
+    expect(albumBox.width, inInclusiveRange(180, 280));
     expect(albumBox.width, lessThan(tester.view.physicalSize.height * 0.9));
     final images = tester.widgetList<Image>(
       find.descendant(
@@ -73,6 +76,10 @@ void main() {
     expect(find.text('设置'), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-tutor')), findsNothing);
     expect(find.text('按住说话'), findsNothing);
+    expect(find.byKey(const ValueKey('assistant-app-pager')), findsOneWidget);
+    expect(find.text('QQ音乐'), findsOneWidget);
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-app-open')), findsOneWidget);
     expect(find.text('家教'), findsNothing);
     expect(find.textContaining('北京'), findsWidgets);
     final now = DateTime.now();
@@ -85,6 +92,31 @@ void main() {
       expect(find.textContaining('1月1日'), findsNothing);
       expect(find.text('时间同步中'), findsOneWidget);
     }
+  });
+
+  testWidgets('app row swipes and says when the app is missing', (tester) async {
+    await pumpApp(tester);
+    expect(find.text('1 / 3'), findsOneWidget);
+    await tester.drag(find.text('QQ音乐'), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 3'), findsOneWidget);
+    expect(find.text('英语听说'), findsWidgets);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('cn.wumin.clock/apps'),
+      (call) async => false,
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('cn.wumin.clock/apps'),
+        null,
+      );
+    });
+    await tester.tap(find.byKey(const ValueKey('assistant-app-open')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('assistant-app-missing')), findsOneWidget);
+    expect(find.text('这台设备上没有安装英语听说'), findsOneWidget);
+    expect(find.textContaining('http'), findsNothing);
   });
 
   testWidgets('settings is reached from the 助手 tab', (tester) async {

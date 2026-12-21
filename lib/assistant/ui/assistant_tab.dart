@@ -1,18 +1,18 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/assistant_state.dart';
 import 'package:tablet_clock/assistant/calendar_command.dart';
 import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/assistant/models.dart';
+import 'package:tablet_clock/assistant/ui/app_shortcuts.dart';
 import 'package:tablet_clock/assistant/ui/circular_album.dart';
 import 'package:tablet_clock/native/alarm_bridge.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Landscape kiosk home: left ~2/3 circular album + live clock, right 1/3
-/// 今日日程. Speak the wake word, then talk — no text field.
-/// Settings is a small gear at the bottom-right. 家教 and 物联 are not here.
+/// Portrait home, speaker at the bottom: clock, date, and weather on top,
+/// 今日日程 as a block under them, then a swipeable app row.
+/// Speak the wake word 「小智」. There is no tap-to-talk button.
 class AssistantTab extends StatefulWidget {
   const AssistantTab({
     super.key,
@@ -130,6 +130,36 @@ class _AssistantTabState extends State<AssistantTab> {
     await widget.assistant.setWeatherCity(city.isEmpty ? '北京' : city);
   }
 
+  Widget _clockRow(AssistantState assistant, ChatTurn? last) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final album = (box.maxWidth * 0.36).clamp(180.0, 280.0);
+        return SizedBox(
+          height: album,
+          child: Row(
+            children: [
+              CircularAlbum(
+                photos: assistant.albumPhotos,
+                size: album,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: _clockBlock(assistant, last),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _clockBlock(AssistantState assistant, ChatTurn? last) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,32 +209,17 @@ class _AssistantTabState extends State<AssistantTab> {
             ),
           ),
         ),
-        const SizedBox(height: 4),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              key: const ValueKey('assistant-mic'),
-              tooltip: assistant.conversationOpen ? '结束对话' : '开始对话',
-              onPressed: assistant.toggleConversation,
-              iconSize: 32,
-              icon: Icon(
-                assistant.conversationOpen ? Icons.mic : Icons.mic_none,
-                color: assistant.phase == TalkPhase.listening
-                    ? ClockColors.orange
-                    : ClockColors.secondary,
-              ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IconButton(
+            tooltip: '新对话',
+            onPressed: assistant.newConversation,
+            iconSize: 28,
+            icon: const Icon(
+              Icons.add_comment_outlined,
+              color: ClockColors.secondary,
             ),
-            IconButton(
-              tooltip: '新对话',
-              onPressed: assistant.newConversation,
-              iconSize: 32,
-              icon: const Icon(
-                Icons.add_comment_outlined,
-                color: ClockColors.secondary,
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -312,57 +327,16 @@ class _AssistantTabState extends State<AssistantTab> {
     final turns = assistant.session?.turns ?? const <ChatTurn>[];
     final last = turns.isEmpty ? null : turns.last;
     return Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
-          child: Column(
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final widthCap = box.maxWidth * 2 / 3 - 48;
-                    final cap = math.min(
-                      box.maxHeight,
-                      math.min(400.0, widthCap),
-                    );
-                    final floor = math.min(240.0, cap);
-                    final side = (box.maxHeight * 0.62).clamp(floor, cap);
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              CircularAlbum(
-                                photos: assistant.albumPhotos,
-                                size: side,
-                              ),
-                              const SizedBox(width: 24),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: _clockBlock(assistant, last),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          flex: 1,
-                          child: _agendaPane(assistant),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      child: Column(
+        children: [
+          _clockRow(assistant, last),
+          const SizedBox(height: 12),
+          Expanded(child: _agendaPane(assistant)),
+          const SizedBox(height: 8),
+          const AppShortcutStrip(),
+        ],
+      ),
     );
   }
 }

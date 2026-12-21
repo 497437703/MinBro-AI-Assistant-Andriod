@@ -268,14 +268,6 @@ class AssistantState extends ChangeNotifier {
     await _speakAndResume('我在', ack: true);
   }
 
-  Future<void> toggleConversation() async {
-    if (conversationOpen) {
-      await endConversation();
-    } else {
-      await onWake();
-    }
-  }
-
   Future<void> endConversation() async {
     conversationOpen = false;
     _wakeArmedPhrase = null;
