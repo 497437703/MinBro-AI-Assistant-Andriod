@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tablet_clock/assistant/album.dart';
+import 'package:tablet_clock/assistant/assistant_state.dart';
 import 'package:tablet_clock/assistant/backend_store.dart';
 import 'package:tablet_clock/assistant/dify_client.dart';
 import 'package:tablet_clock/assistant/home_assistant.dart';
@@ -204,6 +205,69 @@ void main() {
     expect(listed.photos, hasLength(1));
     expect(listed.photos.single.asset, kDefaultAlbumAsset);
     expect(listed.status, isEmpty);
+
+    final signedIn = BaiduAlbumClient(
+      client: MockClient((request) async {
+        if (request.url.queryParameters['method'] == 'list') {
+          return http.Response(
+            jsonEncode({
+              'errno': 0,
+              'list': [
+                {
+                  'server_filename': 'a.jpg',
+                  'category': 3,
+                  'thumbs': {'url3': 'https://thumb.example/a.jpg'},
+                },
+                {
+                  'server_filename': 'b.jpg',
+                  'category': 3,
+                  'thumbs': {'url3': 'https://thumb.example/b.jpg'},
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response.bytes([1, 2, 3, 4], 200);
+      }),
+    );
+    final photos = await signedIn.listFolder(
+      '/照片/全家福',
+      accessToken: 'token',
+    );
+    expect(photos.oauthBlocked, isFalse);
+    expect(photos.status, isEmpty);
+    expect(photos.photos, hasLength(2));
+    expect(photos.photos.every((photo) => photo.bytes != null), isTrue);
+  });
+
+  test('spoken end and silence resume wake, and leaving stops the mic', () async {
+    final voice = _FakeVoice();
+    final state = AssistantState.memory(voice: voice);
+    state.conversationOpen = true;
+    await state.submitUserText('再见');
+    expect(state.conversationOpen, isFalse);
+    expect(voice.stopped, isTrue);
+    expect(voice.startedWake, isTrue);
+
+    voice.startedWake = false;
+    state.conversationOpen = true;
+    state.listenIdle = const Duration(milliseconds: 30);
+    await state.submitUserText('现在几点');
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(state.conversationOpen, isFalse);
+    expect(voice.startedWake, isTrue);
+
+    voice
+      ..startedWake = false
+      ..stopped = false;
+    state.wakeReady = true;
+    await state.pauseForOtherApp();
+    expect(voice.stopped, isTrue);
+    expect(voice.startedWake, isFalse);
+    await state.onClockForeground();
+    expect(voice.startedWake, isTrue);
   });
 
   test('HA states keep lights, covers, fan, heater, switch, climate', () {
@@ -251,4 +315,32 @@ void main() {
     expect(pump!.kind, HomeDeviceKind.outlet);
     expect(pump.name, '阳台');
   });
+}
+
+class _FakeVoice extends VoiceBridge {
+  bool stopped = false;
+  bool startedWake = false;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<bool> startWake(String phrase, {String encoded = ''}) async {
+    startedWake = true;
+    return true;
+  }
+
+  @override
+  Future<bool> startConversation() async => true;
+
+  @override
+  Future<void> speak(String text, {int timeoutMs = 4000}) async {}
+
+  @override
+  Future<void> stopSpeak() async {}
+
+  @override
+  Future<void> stop() async {
+    stopped = true;
+  }
 }

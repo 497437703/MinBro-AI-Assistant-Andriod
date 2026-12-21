@@ -8,6 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 /// does not load predictive-back types missing on Android 8.1.
 class MainActivity : FlutterFragmentActivity() {
     private var voice: VoiceBridge? = null
+    private var appsChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -31,11 +32,12 @@ class MainActivity : FlutterFragmentActivity() {
         calendarChannel.setMethodCallHandler { call, result ->
             DeviceCalendar.handle(this, call, result)
         }
-        val appsChannel = MethodChannel(
+        val apps = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             AppLauncher.CHANNEL,
         )
-        appsChannel.setMethodCallHandler { call, result ->
+        appsChannel = apps
+        apps.setMethodCallHandler { call, result ->
             AppLauncher.handle(this, call, result)
         }
     }
@@ -53,6 +55,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         AppForeground.resumed = true
+        appsChannel?.let { AppLauncher.onForeground(it) }
     }
 
     override fun onPause() {

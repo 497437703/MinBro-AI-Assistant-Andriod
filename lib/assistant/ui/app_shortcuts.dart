@@ -55,9 +55,20 @@ const _extraAppsKey = 'clock_extra_apps';
 
 /// Icon row under the clock. Tap an icon to open that app.
 class AppShortcutStrip extends StatefulWidget {
-  const AppShortcutStrip({super.key, this.launcher = const AppLauncher()});
+  const AppShortcutStrip({
+    super.key,
+    this.launcher = const AppLauncher(),
+    this.onLeave,
+    this.onStay,
+  });
 
   final AppLauncher launcher;
+
+  /// Stop the microphone before another app covers the clock.
+  final Future<void> Function()? onLeave;
+
+  /// Launch failed, so the clock is still in front.
+  final Future<void> Function()? onStay;
 
   @override
   State<AppShortcutStrip> createState() => _AppShortcutStripState();
@@ -142,11 +153,16 @@ class _AppShortcutStripState extends State<AppShortcutStrip> {
     required List<String> labels,
     required List<String> packages,
   }) async {
+    await widget.onLeave?.call();
     final opened = await widget.launcher.launch(
+      name: name,
       labels: labels,
       packages: packages,
     );
-    if (!mounted || opened) return;
+    if (!mounted) return;
+    if (opened) return;
+    await widget.onStay?.call();
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => MissingAppScreen(name: name)),
     );

@@ -16,6 +16,7 @@ class AssistantPrefs {
     this.wakePhrase = kDefaultWakePhrase,
     this.weatherCity = kDefaultWeatherCity,
     this.baiduAlbumPath = kDefaultBaiduAlbumPath,
+    this.baiduAccessToken = '',
     this.haUrl = '',
     this.haToken = '',
     this.tutorPreference = 'auto',
@@ -34,6 +35,10 @@ class AssistantPrefs {
   String wakePhrase;
   String weatherCity;
   String baiduAlbumPath;
+
+  /// Baidu Netdisk access token. Empty means the home album stays on the
+  /// bundled family photo. Never log this value.
+  String baiduAccessToken;
   String haUrl;
   String haToken;
   String tutorPreference;
@@ -79,6 +84,7 @@ class AssistantPrefs {
         'wakePhrase': wakePhrase,
         'weatherCity': weatherCity,
         'baiduAlbumPath': baiduAlbumPath,
+        'baiduAccessToken': baiduAccessToken,
         'haUrl': haUrl,
         'haToken': haToken,
         'tutorPreference': tutorPreference,
@@ -116,6 +122,7 @@ class AssistantPrefs {
           : kDefaultWakePhrase,
       weatherCity: _weatherCity(json['weatherCity']),
       baiduAlbumPath: json['baiduAlbumPath'] as String? ?? kDefaultBaiduAlbumPath,
+      baiduAccessToken: json['baiduAccessToken'] as String? ?? '',
       haUrl: json['haUrl'] as String? ?? '',
       haToken: json['haToken'] as String? ?? '',
       tutorPreference: json['tutorPreference'] as String? ?? 'auto',

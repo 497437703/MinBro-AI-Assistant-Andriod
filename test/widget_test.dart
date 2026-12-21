@@ -17,6 +17,16 @@ void main() {
     Size size = const Size(800, 1280),
   }) async {
     SharedPreferences.setMockInitialValues({});
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('cn.wumin.clock/voice'),
+      (call) async => call.method == 'isAvailable' ? false : null,
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('cn.wumin.clock/voice'),
+        null,
+      );
+    });
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -151,6 +161,51 @@ void main() {
     expect(find.text('这台设备上没有安装收音机'), findsOneWidget);
   });
 
+  testWidgets('return from another app asks before ending it', (tester) async {
+    final choices = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('cn.wumin.clock/apps'),
+      (call) async {
+        if (call.method == 'launch') return true;
+        if (call.method == 'choose') {
+          choices.add((call.arguments as Map)['action'] as String);
+          return true;
+        }
+        if (call.method == 'installed') return <Map<String, String>>[];
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('cn.wumin.clock/apps'),
+        null,
+      );
+    });
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const ValueKey('assistant-app-QQ音乐')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('assistant-app-missing')), findsNothing);
+    final message = const StandardMethodCodec().encodeMethodCall(
+      const MethodCall('returned', {
+        'package': 'com.tencent.qqmusic',
+        'label': 'QQ音乐',
+      }),
+    );
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'cn.wumin.clock/apps',
+      message,
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('assistant-app-return')), findsOneWidget);
+    expect(find.text('留在后台'), findsOneWidget);
+    expect(find.text('结束应用'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('assistant-app-keep')));
+    await tester.pumpAndSettle();
+    expect(choices, ['keep']);
+    expect(find.byKey(const ValueKey('assistant-app-return')), findsNothing);
+  });
+
   testWidgets('settings is reached from the 助手 tab', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byKey(const ValueKey('assistant-settings')));
@@ -167,11 +222,17 @@ void main() {
     await tester.tap(find.text('AI模型'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('doubao-api-key')), findsNothing);
+    expect(find.byKey(const ValueKey('doubao-settings-row')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('doubao-settings-row')));
+    await tester.pumpAndSettle();
     expect(find.text('API Key'), findsOneWidget);
     expect(find.text('接入点/模型'), findsOneWidget);
     expect(find.text('语音合成 Key'), findsOneWidget);
     expect(find.byKey(const ValueKey('doubao-api-key')), findsOneWidget);
     expect(find.byKey(const ValueKey('doubao-endpoint')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('物联'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

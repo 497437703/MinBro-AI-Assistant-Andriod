@@ -359,7 +359,10 @@ class _AssistantTabState extends State<AssistantTab> {
                   ),
           ),
           const SizedBox(height: 8),
-          const AppShortcutStrip(),
+          AppShortcutStrip(
+            onLeave: widget.assistant.pauseForOtherApp,
+            onStay: widget.assistant.onClockForeground,
+          ),
         ],
       ),
     );

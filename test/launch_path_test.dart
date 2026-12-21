@@ -151,6 +151,10 @@ void main() {
     expect(state, contains("voice.speak('我在'"));
     expect(state, contains('onRecordingStarted'));
     expect(state, contains('if (wakeReady && _wakeArmedPhrase == phrase) return;'));
+    expect(state, contains('if (!_clockInFront) return;'));
+    expect(state, contains('pauseForOtherApp'));
+    expect(state, contains('isSpokenEnd'));
+    expect(state, contains('listenIdle'));
     expect(state, isNot(contains('toggleConversation')));
     expect(state, contains('synthesizeVolcTts'));
     expect(state, contains('answerClock'));
@@ -192,7 +196,16 @@ void main() {
     ).readAsStringSync();
     expect(nativeLauncher, contains('getLaunchIntentForPackage'));
     expect(nativeLauncher, contains('queryIntentActivities'));
+    expect(nativeLauncher, contains('recycle = false'));
+    expect(nativeLauncher, contains('killBackgroundProcesses'));
     expect(nativeLauncher, isNot(contains('ACTION_VIEW')));
+    final settings = File('lib/assistant/ui/settings_screen.dart').readAsStringSync();
+    expect(settings, contains('doubao-settings-row'));
+    expect(settings, contains('class DoubaoSettingsPage'));
+    expect(
+      File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+      contains('KILL_BACKGROUND_PROCESSES'),
+    );
     expect(nativeLauncher, isNot(contains('http')));
     expect(nativeLauncher, isNot(contains('SherpaVoice')));
     final host = File(

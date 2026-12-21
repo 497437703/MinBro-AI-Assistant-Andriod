@@ -15,11 +15,13 @@ class AppLauncher {
   final MethodChannel _channel;
 
   Future<bool> launch({
+    required String name,
     required List<String> labels,
     required List<String> packages,
   }) async {
     try {
       final ok = await _channel.invokeMethod<bool>('launch', {
+        'name': name,
         'labels': labels,
         'packages': packages,
       });
@@ -27,6 +29,27 @@ class AppLauncher {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Native calls this when the clock is in front again after another app.
+  void listen(void Function(String packageName, String label) onReturned) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'returned') return null;
+      final args = call.arguments;
+      if (args is! Map) return null;
+      final packageName = (args['package'] as String? ?? '').trim();
+      final label = (args['label'] as String? ?? '').trim();
+      if (packageName.isEmpty) return null;
+      onReturned(packageName, label.isEmpty ? packageName : label);
+      return null;
+    });
+  }
+
+  /// [end] is the user's choice. Keep leaves the other app in the background.
+  Future<void> choose({required bool end}) async {
+    try {
+      await _channel.invokeMethod<bool>('choose', {'action': end ? 'end' : 'keep'});
+    } catch (_) {}
   }
 
   Future<List<InstalledApp>> installed() async {

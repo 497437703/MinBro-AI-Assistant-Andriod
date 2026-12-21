@@ -70,6 +70,11 @@ class AssistantState extends ChangeNotifier {
   String? _wakeArmedPhrase;
   String? lastError;
   bool _bootstrapped = false;
+  bool _clockInFront = true;
+  Timer? _listenTimer;
+
+  /// After a reply, wait this long with no new speech, then end and resume wake.
+  Duration listenIdle = const Duration(seconds: 8);
   XiaozhiClient? _xiaozhi;
   final Map<String, OpenAiCompatClient> _openAi = {};
 
@@ -103,7 +108,7 @@ class AssistantState extends ChangeNotifier {
     return state;
   }
 
-  static AssistantState memory({JsonStore? store}) {
+  static AssistantState memory({JsonStore? store, VoiceBridge? voice}) {
     final json = store ?? MemoryJsonStore();
     return AssistantState(
       backends: BackendStore(json),
@@ -112,7 +117,7 @@ class AssistantState extends ChangeNotifier {
       agenda: AgendaStore(json),
       home: HomeAssistantClient(client: http.Client()),
       weather: WeatherClient(client: http.Client()),
-      voice: VoiceBridge(),
+      voice: voice ?? VoiceBridge(),
       startBackground: false,
     );
   }
@@ -186,7 +191,10 @@ class AssistantState extends ChangeNotifier {
 
   Future<void> _refreshAlbum() async {
     try {
-      final result = await album.listFolder(prefs.baiduAlbumPath);
+      final result = await album.listFolder(
+        prefs.baiduAlbumPath,
+        accessToken: prefs.baiduAccessToken,
+      );
       albumPhotos = result.photos.isEmpty
           ? const [AlbumPhoto.family]
           : result.photos;
@@ -235,6 +243,7 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> _maybeStartWake() async {
+    if (!_clockInFront) return;
     if (conversationOpen) return;
     if (!prefs.wakeEnabled) {
       _wakeArmedPhrase = null;
@@ -266,9 +275,46 @@ class AssistantState extends ChangeNotifier {
     statusLine = '在听…说完即可，不用按着';
     notifyListeners();
     await _speakAndResume('我在', ack: true);
+    _armListenTimeout();
+  }
+
+  /// Spoken end, or silence after a reply. There is no mic button.
+  bool isSpokenEnd(String text) {
+    final heard = text.replaceAll(RegExp(r'\s+'), '');
+    const phrases = {'结束', '结束对话', '再见', '拜拜', '退出', '不用了', '停止'};
+    return phrases.contains(heard);
+  }
+
+  void _armListenTimeout() {
+    _listenTimer?.cancel();
+    if (!conversationOpen) return;
+    _listenTimer = Timer(listenIdle, () {
+      if (conversationOpen) unawaited(endConversation());
+    });
+  }
+
+  /// The clock left the foreground for another app. The mic must stop.
+  Future<void> pauseForOtherApp() async {
+    _clockInFront = false;
+    _listenTimer?.cancel();
+    conversationOpen = false;
+    wakeReady = false;
+    _wakeArmedPhrase = null;
+    phase = TalkPhase.idle;
+    mood = FaceMood.calm;
+    await voice.stopSpeak();
+    await voice.stop();
+  }
+
+  /// Wake restarts only after the clock is in front again.
+  Future<void> onClockForeground() async {
+    if (_clockInFront) return;
+    _clockInFront = true;
+    await _maybeStartWake();
   }
 
   Future<void> endConversation() async {
+    _listenTimer?.cancel();
     conversationOpen = false;
     _wakeArmedPhrase = null;
     wakeReady = false;
@@ -312,8 +358,13 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> submitUserText(String raw) async {
+    _listenTimer?.cancel();
     var text = raw.trim();
     if (text.isEmpty) return;
+    if (isSpokenEnd(text)) {
+      await endConversation();
+      return;
+    }
     final wake = prefs.wakePhrase.trim();
     if (wake.isNotEmpty &&
         (text == wake || (text.endsWith(wake) && text.length <= wake.length + 2))) {
@@ -361,6 +412,7 @@ class AssistantState extends ChangeNotifier {
         mood = FaceMood.listening;
         statusLine = '在听…继续说即可';
         notifyListeners();
+        _armListenTimeout();
         return;
       }
       phase = TalkPhase.idle;
@@ -377,6 +429,7 @@ class AssistantState extends ChangeNotifier {
       phase = TalkPhase.listening;
       mood = FaceMood.listening;
       await voice.startConversation();
+      _armListenTimeout();
     } else {
       await _maybeStartWake();
     }

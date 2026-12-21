@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/ui/assistant_tab.dart';
+import 'package:tablet_clock/native/app_launcher.dart';
 import 'package:tablet_clock/assistant/ui/settings_screen.dart';
 import 'package:tablet_clock/ring/ring_screen.dart';
 import 'package:tablet_clock/state/clock_state.dart';
@@ -28,12 +29,16 @@ class ClockShell extends StatefulWidget {
   State<ClockShell> createState() => _ClockShellState();
 }
 
-class _ClockShellState extends State<ClockShell> {
+class _ClockShellState extends State<ClockShell> with WidgetsBindingObserver {
   Timer? _tick;
+  final AppLauncher _apps = const AppLauncher();
+  bool _askingReturn = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _apps.listen(_askReturn);
     _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
       unawaited(widget.state.tickClock());
     });
@@ -41,8 +46,54 @@ class _ClockShellState extends State<ClockShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.state.assistant.onClockForeground());
+    }
+  }
+
+  Future<void> _askReturn(String packageName, String label) async {
+    if (!mounted || _askingReturn) return;
+    _askingReturn = true;
+    final end = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return PopScope(
+          canPop: false,
+          child: AlertDialog(
+            key: const ValueKey('assistant-app-return'),
+            backgroundColor: ClockColors.surface,
+            title: const Text('回到时钟'),
+            content: Text('$label 还在运行。可以让它在后台继续，也可以结束它。'),
+            actions: [
+              TextButton(
+                key: const ValueKey('assistant-app-keep'),
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('留在后台'),
+              ),
+              TextButton(
+                key: const ValueKey('assistant-app-end'),
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('结束应用'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    _askingReturn = false;
+    if (!mounted || end == null) return;
+    await _apps.choose(end: end);
+    if (!mounted || !end) return;
+    widget.state.selectTab(0);
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
