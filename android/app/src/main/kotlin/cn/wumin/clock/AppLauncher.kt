@@ -11,9 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.media.AudioManager
 import android.os.Build
-import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -24,6 +22,9 @@ object AppLauncher {
     const val CHANNEL = "cn.wumin.clock/apps"
     private const val RETURN_CHANNEL = "clock-return"
     private const val RETURN_ID = 42
+    private const val PREFS = "clock-return-pending"
+    private const val KEY_PKG = "pkg"
+    private const val KEY_LABEL = "label"
 
     private class PendingApp(
         val pkg: String,
@@ -48,27 +49,42 @@ object AppLauncher {
             }
             "choose" -> {
                 val action = call.argument<String>("action")?.trim().orEmpty()
-                val pkg = pending?.pkg
+                val pkg = current(context)?.pkg
                 if (action == "end" && !pkg.isNullOrEmpty()) endPackage(context, pkg)
                 clearPending(context)
+                result.success(true)
+            }
+            "pending" -> {
+                val open = current(context)
+                if (open == null || open.announced) result.success(null)
+                else result.success(mapOf("package" to open.pkg, "label" to open.label))
+            }
+            "shown" -> {
+                // The dialog is on screen. Earlier delivery must stay unannounced
+                // so a recreated activity, or a callback that arrived first, can show it.
+                current(context)?.announced = true
                 result.success(true)
             }
             else -> result.notImplemented()
         }
     }
 
-    fun onForeground(channel: MethodChannel) {
-        val open = pending ?: return
+    fun onForeground(context: Context, channel: MethodChannel) {
+        val open = current(context) ?: return
         if (open.announced) return
-        open.announced = true
         try {
             channel.invokeMethod(
                 "returned",
                 mapOf("package" to open.pkg, "label" to open.label),
             )
         } catch (_: Throwable) {
-            open.announced = false
+            // The Dart listener is not attached yet. It asks for pending on listen.
         }
+    }
+
+    /** A new activity must be able to show the dialog again. */
+    fun onHostDestroyed() {
+        pending?.announced = false
     }
 
     private fun stringList(call: MethodCall, key: String): List<String> {
@@ -90,9 +106,26 @@ object AppLauncher {
             labels.isNotEmpty() -> labels[0]
             else -> pkg
         }
-        pending = PendingApp(pkg, label)
+        remember(context, PendingApp(pkg, label))
         showReturn(context, label)
         return true
+    }
+
+    private fun remember(context: Context, app: PendingApp) {
+        pending = app
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PKG, app.pkg)
+            .putString(KEY_LABEL, app.label)
+            .apply()
+    }
+
+    private fun current(context: Context): PendingApp? {
+        pending?.let { return it }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val pkg = prefs.getString(KEY_PKG, null)?.trim().orEmpty()
+        if (pkg.isEmpty()) return null
+        val label = prefs.getString(KEY_LABEL, null)?.trim().orEmpty().ifEmpty { pkg }
+        return PendingApp(pkg, label).also { pending = it }
     }
 
     private fun findPackage(
@@ -181,18 +214,85 @@ object AppLauncher {
 
     private fun clearPending(context: Context) {
         pending = null
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.cancel(RETURN_ID)
     }
 
+    /**
+     * Stops only [pkg]. A global media key can stop a different player.
+     * [ActivityManager.killBackgroundProcesses] leaves a foreground service
+     * running, so bring this package's own task back and finish it.
+     */
     private fun endPackage(context: Context, pkg: String) {
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP)
-        val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP)
-        audio.dispatchMediaKeyEvent(down)
-        audio.dispatchMediaKeyEvent(up)
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        bringBackAndFinish(manager, pkg)
+        stopPackageServices(context, pkg)
         manager.killBackgroundProcesses(pkg)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun bringBackAndFinish(manager: ActivityManager, pkg: String) {
+        val tasks = try {
+            manager.getRunningTasks(64)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        for (task in tasks) {
+            val name = task.baseActivity?.packageName ?: task.topActivity?.packageName
+            if (name != pkg) continue
+            if (removeTask(manager, task.id)) continue
+            // A foreground service keeps the task. Bring that package back, then finish it.
+            try {
+                manager.moveTaskToFront(task.id, 0)
+            } catch (_: Throwable) {
+                // REORDER_TASKS is not granted to a normal app.
+            }
+            removeTask(manager, task.id)
+        }
+        forceStopPackage(manager, pkg)
+    }
+
+    private fun removeTask(manager: ActivityManager, taskId: Int): Boolean {
+        return try {
+            val method = ActivityManager::class.java.getMethod(
+                "removeTask",
+                Int::class.javaPrimitiveType,
+            )
+            method.invoke(manager, taskId) != false
+        } catch (_: Throwable) {
+            // removeTask is limited to privileged callers. forceStopPackage follows.
+            false
+        }
+    }
+
+    private fun forceStopPackage(manager: ActivityManager, pkg: String) {
+        try {
+            val method = ActivityManager::class.java.getMethod(
+                "forceStopPackage",
+                String::class.java,
+            )
+            method.invoke(manager, pkg)
+        } catch (_: Throwable) {
+            // FORCE_STOP is privileged. killBackgroundProcesses still runs for this package.
+        }
+    }
+
+    private fun stopPackageServices(context: Context, pkg: String) {
+        val info = try {
+            context.packageManager.getPackageInfo(pkg, PackageManager.GET_SERVICES)
+        } catch (_: Throwable) {
+            return
+        }
+        val services = info.services ?: return
+        for (service in services) {
+            if (!service.exported) continue
+            try {
+                context.stopService(Intent().setClassName(pkg, service.name))
+            } catch (_: Throwable) {
+                // Only this package's exported services. Ignore the rest.
+            }
+        }
     }
 
     private class Raster(val bitmap: Bitmap, val recycle: Boolean)

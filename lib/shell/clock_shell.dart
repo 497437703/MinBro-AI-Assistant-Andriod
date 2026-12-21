@@ -65,26 +65,11 @@ class _ClockShellState extends State<ClockShell> with WidgetsBindingObserver {
       context: context,
       barrierDismissible: false,
       builder: (context) {
-        return PopScope(
-          canPop: false,
-          child: AlertDialog(
-            key: const ValueKey('assistant-app-return'),
-            backgroundColor: ClockColors.surface,
-            title: const Text('回到时钟'),
-            content: Text('$label 还在运行。可以让它在后台继续，也可以结束它。'),
-            actions: [
-              TextButton(
-                key: const ValueKey('assistant-app-keep'),
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('留在后台'),
-              ),
-              TextButton(
-                key: const ValueKey('assistant-app-end'),
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('结束应用'),
-              ),
-            ],
-          ),
+        return _ReturnDialog(
+          label: label,
+          onShown: () {
+            unawaited(_apps.shown());
+          },
         );
       },
     );
@@ -157,6 +142,52 @@ class _ClockShellState extends State<ClockShell> with WidgetsBindingObserver {
           ),
         );
       },
+    );
+  }
+}
+
+class _ReturnDialog extends StatefulWidget {
+  const _ReturnDialog({required this.label, required this.onShown});
+
+  final String label;
+  final VoidCallback onShown;
+
+  @override
+  State<_ReturnDialog> createState() => _ReturnDialogState();
+}
+
+class _ReturnDialogState extends State<_ReturnDialog> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onShown();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        key: const ValueKey('assistant-app-return'),
+        backgroundColor: ClockColors.surface,
+        title: const Text('回到时钟'),
+        content: Text('${widget.label} 还在运行。可以让它在后台继续，也可以结束它。'),
+        actions: [
+          TextButton(
+            key: const ValueKey('assistant-app-keep'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('留在后台'),
+          ),
+          TextButton(
+            key: const ValueKey('assistant-app-end'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('结束应用'),
+          ),
+        ],
+      ),
     );
   }
 }

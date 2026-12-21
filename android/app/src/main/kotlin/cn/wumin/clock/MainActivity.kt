@@ -55,7 +55,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         AppForeground.resumed = true
-        appsChannel?.let { AppLauncher.onForeground(it) }
+        appsChannel?.let { AppLauncher.onForeground(this, it) }
     }
 
     override fun onPause() {
@@ -69,6 +69,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         voice?.dispose()
         voice = null
+        AppLauncher.onHostDestroyed()
         super.onDestroy()
     }
 }

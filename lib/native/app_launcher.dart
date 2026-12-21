@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 class InstalledApp {
@@ -32,17 +34,42 @@ class AppLauncher {
   }
 
   /// Native calls this when the clock is in front again after another app.
+  /// Also pulls a return that arrived before this listener, or survived
+  /// recreation, and was not yet shown.
   void listen(void Function(String packageName, String label) onReturned) {
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'returned') return null;
-      final args = call.arguments;
-      if (args is! Map) return null;
-      final packageName = (args['package'] as String? ?? '').trim();
-      final label = (args['label'] as String? ?? '').trim();
-      if (packageName.isEmpty) return null;
-      onReturned(packageName, label.isEmpty ? packageName : label);
+      _emit(call.arguments, onReturned);
       return null;
     });
+    unawaited(_pullPending(onReturned));
+  }
+
+  Future<void> _pullPending(
+    void Function(String packageName, String label) onReturned,
+  ) async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('pending');
+      _emit(raw, onReturned);
+    } catch (_) {}
+  }
+
+  void _emit(
+    Object? args,
+    void Function(String packageName, String label) onReturned,
+  ) {
+    if (args is! Map) return;
+    final packageName = (args['package'] as String? ?? '').trim();
+    final label = (args['label'] as String? ?? '').trim();
+    if (packageName.isEmpty) return;
+    onReturned(packageName, label.isEmpty ? packageName : label);
+  }
+
+  /// Tell native the return dialog is actually on screen.
+  Future<void> shown() async {
+    try {
+      await _channel.invokeMethod<bool>('shown');
+    } catch (_) {}
   }
 
   /// [end] is the user's choice. Keep leaves the other app in the background.

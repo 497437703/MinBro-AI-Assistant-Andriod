@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -266,8 +267,60 @@ void main() {
     await state.pauseForOtherApp();
     expect(voice.stopped, isTrue);
     expect(voice.startedWake, isFalse);
+    voice.onRecordingStarted?.call();
+    expect(state.wakeReady, isFalse);
     await state.onClockForeground();
     expect(voice.startedWake, isTrue);
+    expect(state.wakeReady, isFalse);
+  });
+
+  test('partial speech resets the idle timer and a bare wake phrase arms it', () async {
+    final voice = _FakeVoice();
+    final state = AssistantState.memory(voice: voice);
+    state.conversationOpen = true;
+    state.listenIdle = const Duration(milliseconds: 40);
+    state.noteSpeech('现在', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    state.noteSpeech('现在几点', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(state.conversationOpen, isFalse);
+
+    state.conversationOpen = true;
+    state.listenIdle = const Duration(milliseconds: 40);
+    await state.submitUserText('小智');
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    expect(state.conversationOpen, isFalse);
+  });
+
+  test('leaving during wake startup does not start the microphone', () async {
+    final voice = _SlowVoice();
+    final state = AssistantState.memory(voice: voice);
+    await state.pauseForOtherApp();
+    final pending = state.onClockForeground();
+    await Future<void>.delayed(Duration.zero);
+    await state.pauseForOtherApp();
+    voice.release();
+    await pending;
+    expect(voice.startedWake, isFalse);
+    voice.onRecordingStarted?.call();
+    expect(state.wakeReady, isFalse);
+  });
+
+  test('wake starts before the album folder is downloaded', () async {
+    final order = <String>[];
+    final state = AssistantState.memory(
+      voice: _OrderVoice(order),
+      album: _OrderAlbum(order),
+      startBackground: true,
+    );
+    state.prefs.weatherCity = '';
+    state.wakeStartDelay = Duration.zero;
+    await state.bootstrapAfterFirstFrame();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(order, ['wake', 'album']);
   });
 
   test('HA states keep lights, covers, fan, heater, switch, climate', () {
@@ -342,5 +395,50 @@ class _FakeVoice extends VoiceBridge {
   @override
   Future<void> stop() async {
     stopped = true;
+  }
+}
+
+class _SlowVoice extends _FakeVoice {
+  final Completer<void> _gate = Completer<void>();
+
+  void release() {
+    if (!_gate.isCompleted) _gate.complete();
+  }
+
+  @override
+  Future<bool> isAvailable() async {
+    await _gate.future;
+    return true;
+  }
+}
+
+class _OrderVoice extends _FakeVoice {
+  _OrderVoice(this.order);
+
+  final List<String> order;
+
+  @override
+  Future<bool> startWake(String phrase, {String encoded = ''}) async {
+    order.add('wake');
+    return super.startWake(phrase, encoded: encoded);
+  }
+}
+
+class _OrderAlbum extends BaiduAlbumClient {
+  _OrderAlbum(this.order);
+
+  final List<String> order;
+
+  @override
+  Future<BaiduAlbumResult> listFolder(
+    String folderPath, {
+    String accessToken = '',
+  }) async {
+    order.add('album');
+    return const BaiduAlbumResult(
+      photos: [AlbumPhoto.family],
+      status: '',
+      oauthBlocked: true,
+    );
   }
 }

@@ -39,7 +39,9 @@ class AssistantState extends ChangeNotifier {
     this.startBackground = false,
     this.httpClient,
     BaiduAlbumClient? album,
-  }) : album = album ?? const BaiduAlbumClient();
+  }) : album = album ?? const BaiduAlbumClient() {
+    _bindVoice();
+  }
 
   final BackendStore backends;
   final SessionStore sessions;
@@ -51,6 +53,9 @@ class AssistantState extends ChangeNotifier {
   final BaiduAlbumClient album;
   final bool startBackground;
   final http.Client? httpClient;
+
+  /// Sherpa starts after the clock is on screen. Tests can shorten this.
+  Duration wakeStartDelay = const Duration(seconds: 2);
 
   TalkPhase phase = TalkPhase.idle;
   FaceMood mood = FaceMood.calm;
@@ -75,6 +80,11 @@ class AssistantState extends ChangeNotifier {
 
   /// After a reply, wait this long with no new speech, then end and resume wake.
   Duration listenIdle = const Duration(seconds: 8);
+
+  /// Bumped whenever listening is stopped. A late [onRecordingStarted] from
+  /// the previous session must not mark [wakeReady].
+  int _micGeneration = 0;
+  int _acceptRecording = -1;
   XiaozhiClient? _xiaozhi;
   final Map<String, OpenAiCompatClient> _openAi = {};
 
@@ -108,7 +118,12 @@ class AssistantState extends ChangeNotifier {
     return state;
   }
 
-  static AssistantState memory({JsonStore? store, VoiceBridge? voice}) {
+  static AssistantState memory({
+    JsonStore? store,
+    VoiceBridge? voice,
+    BaiduAlbumClient? album,
+    bool startBackground = false,
+  }) {
     final json = store ?? MemoryJsonStore();
     return AssistantState(
       backends: BackendStore(json),
@@ -118,7 +133,8 @@ class AssistantState extends ChangeNotifier {
       home: HomeAssistantClient(client: http.Client()),
       weather: WeatherClient(client: http.Client()),
       voice: voice ?? VoiceBridge(),
-      startBackground: false,
+      album: album,
+      startBackground: startBackground,
     );
   }
 
@@ -132,41 +148,15 @@ class AssistantState extends ChangeNotifier {
     _bootstrapped = true;
     try {
       voice.attach();
-      voice.onWake = () {
-        unawaited(onWake());
-      };
-      voice.onSpeech = (text, {required isFinal}) {
-        if (isFinal && conversationOpen) unawaited(submitUserText(text));
-      };
-      voice.onStatus = (message) {
-        statusLine = message;
-        if (message.contains('未能') ||
-            message.contains('无法') ||
-            message.contains('已退出') ||
-            message.contains('需要麦克风')) {
-          wakeReady = false;
-          _wakeArmedPhrase = null;
-        }
-        notifyListeners();
-      };
-      voice.onRecordingStarted = () {
-        wakeReady = true;
-        if (conversationOpen) {
-          statusLine = '在听…继续说即可';
-        } else {
-          _wakeArmedPhrase = prefs.wakePhrase.trim();
-          statusLine = '请说「${prefs.wakePhrase}」开始对话';
-        }
-        notifyListeners();
-      };
-      await refreshSidePanels();
+      await refreshSidePanels(loadAlbum: false);
     } catch (error) {
       statusLine = '部分功能未能启动';
       lastError = '$error';
       notifyListeners();
     }
-    // Clock/album first. Bind :wake (sherpa JNI) only after this delay.
-    Future<void>.delayed(const Duration(seconds: 2), () async {
+    // Clock first. Bind :wake (sherpa JNI) only after this delay.
+    // Wake first. The album download must not delay the microphone.
+    Future<void>.delayed(wakeStartDelay, () async {
       try {
         await _maybeStartWake();
       } catch (_) {
@@ -174,10 +164,52 @@ class AssistantState extends ChangeNotifier {
         statusLine = '语音未启动，时钟仍可用';
         notifyListeners();
       }
+      await _refreshAlbum();
+      notifyListeners();
     });
   }
 
-  Future<void> refreshSidePanels() async {
+  void _bindVoice() {
+    voice.onWake = () {
+      unawaited(onWake());
+    };
+    voice.onSpeech = noteSpeech;
+    voice.onStatus = (message) {
+      statusLine = message;
+      if (message.contains('未能') ||
+          message.contains('无法') ||
+          message.contains('已退出') ||
+          message.contains('需要麦克风')) {
+        wakeReady = false;
+        _wakeArmedPhrase = null;
+      }
+      notifyListeners();
+    };
+    voice.onRecordingStarted = () {
+      if (!_clockInFront || _acceptRecording != _micGeneration) return;
+      wakeReady = true;
+      if (conversationOpen) {
+        statusLine = '在听…继续说即可';
+      } else {
+        _wakeArmedPhrase = prefs.wakePhrase.trim();
+        statusLine = '请说「${prefs.wakePhrase}」开始对话';
+      }
+      notifyListeners();
+    };
+  }
+
+  /// Partials reset the idle timer. Only a finished phrase can end the talk.
+  void noteSpeech(String text, {required bool isFinal}) {
+    if (!conversationOpen) return;
+    if (text.trim().isEmpty) return;
+    if (!isFinal) {
+      _armListenTimeout();
+      return;
+    }
+    unawaited(submitUserText(text));
+  }
+
+  Future<void> refreshSidePanels({bool loadAlbum = true}) async {
     docs = await knowledge.load();
     final events = await agenda.load();
     final now = DateTime.now();
@@ -185,7 +217,7 @@ class AssistantState extends ChangeNotifier {
       ..sort((a, b) => a.start.compareTo(b.start));
     await _refreshWeather();
     await _refreshHome();
-    await _refreshAlbum();
+    if (loadAlbum) await _refreshAlbum();
     notifyListeners();
   }
 
@@ -254,6 +286,8 @@ class AssistantState extends ChangeNotifier {
     final phrase = prefs.wakePhrase.trim();
     if (wakeReady && _wakeArmedPhrase == phrase) return;
     final available = await voice.isAvailable();
+    if (!_clockInFront) return;
+    if (conversationOpen || !prefs.wakeEnabled) return;
     if (!available) {
       wakeReady = false;
       statusLine = '本机唤醒模型不可用，时钟仍可用';
@@ -261,10 +295,13 @@ class AssistantState extends ChangeNotifier {
       return;
     }
     // Prompt text is set only from onRecordingStarted, after the mic is open.
+    final epoch = _micGeneration;
+    _acceptRecording = epoch;
     await voice.startWake(
       prefs.wakePhrase,
       encoded: encodeWakeKeywords(prefs.wakePhrase),
     );
+    if (epoch != _micGeneration || !_clockInFront) return;
   }
 
   Future<void> onWake() async {
@@ -296,6 +333,7 @@ class AssistantState extends ChangeNotifier {
   /// The clock left the foreground for another app. The mic must stop.
   Future<void> pauseForOtherApp() async {
     _clockInFront = false;
+    _micGeneration++;
     _listenTimer?.cancel();
     conversationOpen = false;
     wakeReady = false;
@@ -309,12 +347,16 @@ class AssistantState extends ChangeNotifier {
   /// Wake restarts only after the clock is in front again.
   Future<void> onClockForeground() async {
     if (_clockInFront) return;
+    _micGeneration++;
     _clockInFront = true;
+    wakeReady = false;
+    _wakeArmedPhrase = null;
     await _maybeStartWake();
   }
 
   Future<void> endConversation() async {
     _listenTimer?.cancel();
+    _micGeneration++;
     conversationOpen = false;
     _wakeArmedPhrase = null;
     wakeReady = false;
@@ -373,7 +415,14 @@ class AssistantState extends ChangeNotifier {
         return;
       }
       text = text.replaceAll(wake, '').trim();
-      if (text.isEmpty) return;
+      if (text.isEmpty) {
+        phase = TalkPhase.listening;
+        mood = FaceMood.listening;
+        statusLine = '在听…继续说即可';
+        notifyListeners();
+        _armListenTimeout();
+        return;
+      }
     }
     lastError = null;
     phase = TalkPhase.thinking;

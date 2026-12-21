@@ -206,6 +206,35 @@ void main() {
     expect(find.byKey(const ValueKey('assistant-app-return')), findsNothing);
   });
 
+  testWidgets('a return that arrived before the listener still asks', (tester) async {
+    var shownWhileVisible = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('cn.wumin.clock/apps'),
+      (call) async {
+        if (call.method == 'pending') {
+          return {'package': 'com.tencent.qqmusic', 'label': 'QQ音乐'};
+        }
+        if (call.method == 'shown') {
+          shownWhileVisible = tester.any(find.byKey(const ValueKey('assistant-app-return')));
+          return true;
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('cn.wumin.clock/apps'),
+        null,
+      );
+    });
+    await pumpApp(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('assistant-app-return')), findsOneWidget);
+    expect(shownWhileVisible, isTrue);
+    expect(find.text('留在后台'), findsOneWidget);
+    expect(find.text('结束应用'), findsOneWidget);
+  });
+
   testWidgets('settings is reached from the 助手 tab', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byKey(const ValueKey('assistant-settings')));

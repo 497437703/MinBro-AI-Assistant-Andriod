@@ -152,6 +152,10 @@ void main() {
     expect(state, contains('onRecordingStarted'));
     expect(state, contains('if (wakeReady && _wakeArmedPhrase == phrase) return;'));
     expect(state, contains('if (!_clockInFront) return;'));
+    expect(state, contains('_acceptRecording != _micGeneration'));
+    expect(state, contains('Wake first. The album download must not delay the microphone.'));
+    final wakeFirst = state.indexOf('Wake first. The album download must not delay the microphone.');
+    expect(state.indexOf('await _maybeStartWake();', wakeFirst), lessThan(state.indexOf('await _refreshAlbum();', wakeFirst)));
     expect(state, contains('pauseForOtherApp'));
     expect(state, contains('isSpokenEnd'));
     expect(state, contains('listenIdle'));
@@ -198,6 +202,13 @@ void main() {
     expect(nativeLauncher, contains('queryIntentActivities'));
     expect(nativeLauncher, contains('recycle = false'));
     expect(nativeLauncher, contains('killBackgroundProcesses'));
+    expect(nativeLauncher, contains('removeTask'));
+    expect(nativeLauncher, contains('forceStopPackage'));
+    expect(nativeLauncher, contains('moveTaskToFront'));
+    expect(nativeLauncher, contains('current(context)?.announced = true'));
+    expect(nativeLauncher, isNot(contains('open.announced = true')));
+    expect(nativeLauncher, isNot(contains('KEYCODE_MEDIA_STOP')));
+    expect(nativeLauncher, isNot(contains('dispatchMediaKeyEvent')));
     expect(nativeLauncher, isNot(contains('ACTION_VIEW')));
     final settings = File('lib/assistant/ui/settings_screen.dart').readAsStringSync();
     expect(settings, contains('doubao-settings-row'));
