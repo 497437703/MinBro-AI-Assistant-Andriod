@@ -24,7 +24,7 @@ void main() {
     expect(manifest, contains('android:value="false"'));
     expect(manifest, contains('android:extractNativeLibs="true"'));
     expect(manifest, contains('android:label="时钟"'));
-    expect(manifest, contains('android:screenOrientation="portrait"'));
+    expect(manifest, isNot(contains('screenOrientation')));
     expect(manifest, isNot(contains('sensorLandscape')));
     expect(manifest, isNot(contains('landscape')));
     expect(manifest, contains('.AlarmReceiver'));
@@ -90,9 +90,8 @@ void main() {
     expect(before, isNot(contains('SherpaVoice')));
     expect(before, isNot(contains('KeywordSpotter')));
     expect(main, contains('immersiveSticky'));
-    expect(main, contains('DeviceOrientation.portraitUp'));
-    expect(main, isNot(contains('landscapeLeft')));
-    expect(main, isNot(contains('landscapeRight')));
+    expect(main, isNot(contains('setPreferredOrientations')));
+    expect(main, isNot(contains('DeviceOrientation')));
     expect(before, isNot(contains('VoiceBridge')));
     expect(before, isNot(contains('SpeechRecognizer')));
     expect(before, isNot(contains('RECORD_AUDIO')));
@@ -128,8 +127,9 @@ void main() {
     expect(tab, contains('clamp(180.0, 280.0)'));
     expect(tab, contains('今日日程'));
     expect(tab, contains('AppShortcutStrip'));
-    expect(tab, isNot(contains('flex: 2')));
-    expect(tab, isNot(contains('flex: 1')));
+    expect(tab, contains('Orientation.landscape'));
+    expect(tab, contains('flex: 2'));
+    expect(tab, contains('flex: 1'));
     expect(tab, isNot(contains('clamp(112.0, 156.0)')));
     expect(tab, isNot(contains('CharacterFace')));
     expect(tab, isNot(contains('onLongPressStart')));
@@ -179,15 +179,19 @@ void main() {
     expect(shortcuts, contains('QQ音乐'));
     expect(shortcuts, contains('英语听说'));
     expect(shortcuts, contains('央视新闻'));
+    expect(shortcuts, contains('assistant-app-add'));
+    expect(shortcuts, isNot(contains('PageView')));
     expect(shortcuts, isNot(contains('http://')));
     expect(shortcuts, isNot(contains('https://')));
     final launcher = File('lib/native/app_launcher.dart').readAsStringSync();
     expect(launcher, contains('cn.wumin.clock/apps'));
+    expect(launcher, contains('installed'));
     expect(launcher, isNot(contains('http')));
     final nativeLauncher = File(
       'android/app/src/main/kotlin/cn/wumin/clock/AppLauncher.kt',
     ).readAsStringSync();
     expect(nativeLauncher, contains('getLaunchIntentForPackage'));
+    expect(nativeLauncher, contains('queryIntentActivities'));
     expect(nativeLauncher, isNot(contains('ACTION_VIEW')));
     expect(nativeLauncher, isNot(contains('http')));
     expect(nativeLauncher, isNot(contains('SherpaVoice')));

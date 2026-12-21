@@ -10,9 +10,9 @@ import 'package:tablet_clock/assistant/ui/circular_album.dart';
 import 'package:tablet_clock/native/alarm_bridge.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Portrait home, speaker at the bottom: clock, date, and weather on top,
-/// 今日日程 as a block under them, then a swipeable app row.
-/// Speak the wake word 「小智」. There is no tap-to-talk button.
+/// Follows the tablet. Landscape: clock and album on the left, 今日日程 on
+/// the right. Portrait: clock on top, 今日日程 under it. App icons sit below
+/// both. Speak the wake word 「小智」. There is no tap-to-talk button.
 class AssistantTab extends StatefulWidget {
   const AssistantTab({
     super.key,
@@ -326,13 +326,38 @@ class _AssistantTabState extends State<AssistantTab> {
     final assistant = widget.assistant;
     final turns = assistant.session?.turns ?? const <ChatTurn>[];
     final last = turns.isEmpty ? null : turns.last;
+    final landscape = MediaQuery.orientationOf(context) == Orientation.landscape;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
       child: Column(
         children: [
-          _clockRow(assistant, last),
-          const SizedBox(height: 12),
-          Expanded(child: _agendaPane(assistant)),
+          Expanded(
+            child: landscape
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _clockRow(assistant, last),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 1,
+                        child: _agendaPane(assistant),
+                      ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      _clockRow(assistant, last),
+                      const SizedBox(height: 12),
+                      Expanded(child: _agendaPane(assistant)),
+                    ],
+                  ),
+          ),
           const SizedBox(height: 8),
           const AppShortcutStrip(),
         ],

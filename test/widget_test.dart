@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tablet_clock/app.dart';
 import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/data/device_zone.dart';
@@ -11,8 +12,12 @@ import 'package:timezone/data/latest.dart' as tzdata;
 void main() {
   setUpAll(tzdata.initializeTimeZones);
 
-  Future<void> pumpApp(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 1280);
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    Size size = const Size(800, 1280),
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -76,10 +81,15 @@ void main() {
     expect(find.text('设置'), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-tutor')), findsNothing);
     expect(find.text('按住说话'), findsNothing);
-    expect(find.byKey(const ValueKey('assistant-app-pager')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-app-row')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assistant-app-pager')), findsNothing);
     expect(find.text('QQ音乐'), findsOneWidget);
-    expect(find.text('1 / 3'), findsOneWidget);
-    expect(find.byKey(const ValueKey('assistant-app-open')), findsOneWidget);
+    expect(find.text('英语听说'), findsOneWidget);
+    expect(find.text('央视新闻'), findsOneWidget);
+    expect(find.text('1 / 3'), findsNothing);
+    final clock = tester.getTopLeft(find.byKey(const ValueKey('assistant-time')));
+    final agenda = tester.getTopLeft(find.byKey(const ValueKey('assistant-today-agenda')));
+    expect(agenda.dy, greaterThan(clock.dy + 40));
     expect(find.text('家教'), findsNothing);
     expect(find.textContaining('北京'), findsWidgets);
     final now = DateTime.now();
@@ -94,16 +104,26 @@ void main() {
     }
   });
 
-  testWidgets('app row swipes and says when the app is missing', (tester) async {
-    await pumpApp(tester);
-    expect(find.text('1 / 3'), findsOneWidget);
-    await tester.drag(find.text('QQ音乐'), const Offset(-400, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('2 / 3'), findsOneWidget);
-    expect(find.text('英语听说'), findsWidgets);
+  testWidgets('landscape puts 今日日程 to the right of the clock', (tester) async {
+    await pumpApp(tester, size: const Size(1280, 800));
+    final clock = tester.getTopLeft(find.byKey(const ValueKey('assistant-time')));
+    final agenda = tester.getTopLeft(find.byKey(const ValueKey('assistant-today-agenda')));
+    expect(agenda.dx, greaterThan(clock.dx + 40));
+    expect(find.text('QQ音乐'), findsOneWidget);
+  });
+
+  testWidgets('app icons say when missing and can add an installed app', (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('cn.wumin.clock/apps'),
-      (call) async => false,
+      (call) async {
+        if (call.method == 'installed') {
+          return [
+            {'package': 'com.example.radio', 'label': '收音机'},
+          ];
+        }
+        if (call.method == 'launch') return false;
+        return null;
+      },
     );
     addTearDown(() {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -111,12 +131,24 @@ void main() {
         null,
       );
     });
-    await tester.tap(find.byKey(const ValueKey('assistant-app-open')));
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const ValueKey('assistant-app-QQ音乐')));
     await tester.pump();
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('assistant-app-missing')), findsOneWidget);
-    expect(find.text('这台设备上没有安装英语听说'), findsOneWidget);
+    expect(find.text('这台设备上没有安装QQ音乐'), findsOneWidget);
     expect(find.textContaining('http'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('assistant-app-add')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('assistant-app-picker')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('assistant-app-pick-com.example.radio')));
+    await tester.pumpAndSettle();
+    expect(find.text('收音机'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('assistant-app-extra-com.example.radio')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('这台设备上没有安装收音机'), findsOneWidget);
   });
 
   testWidgets('settings is reached from the 助手 tab', (tester) async {
