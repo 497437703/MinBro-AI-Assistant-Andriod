@@ -28,9 +28,16 @@ class OpenAiCompatClient {
     required String message,
     required String sessionId,
     bool newConversation = false,
+    String? systemPrompt,
+    int maxTokens = 4096,
   }) async {
     if (newConversation) _history.remove(sessionId);
     final history = _history.putIfAbsent(sessionId, () => []);
+    if (systemPrompt != null &&
+        systemPrompt.isNotEmpty &&
+        history.every((turn) => turn['role'] != 'system')) {
+      history.insert(0, {'role': 'system', 'content': systemPrompt});
+    }
     history.add({'role': 'user', 'content': message});
 
     final response = await _http
@@ -44,13 +51,14 @@ class OpenAiCompatClient {
             'model': model,
             'messages': history,
             'temperature': 0.7,
-            'max_tokens': 4096,
+            'max_tokens': maxTokens,
           }),
         )
         .timeout(const Duration(seconds: 45));
 
     if (response.statusCode != 200) {
-      throw Exception('模型 ${response.statusCode}: ${response.body}');
+      // Status only. The body can echo request details; never attach it.
+      throw Exception('模型 ${response.statusCode}');
     }
     final data = jsonDecode(response.body);
     if (data is! Map) throw Exception('模型返回无法解析');

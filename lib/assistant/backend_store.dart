@@ -16,11 +16,15 @@ class AssistantPrefs {
     this.wakePhrase = kDefaultWakePhrase,
     this.weatherCity = kDefaultWeatherCity,
     this.baiduAlbumPath = kDefaultBaiduAlbumPath,
+    this.baiduAccessToken = '',
     this.haUrl = '',
     this.haToken = '',
     this.tutorPreference = 'auto',
     this.voiceLanguage = 'zh-CN',
     this.activeSessionId = '',
+    this.doubaoApiKey = '',
+    this.doubaoEndpoint = '',
+    this.doubaoSpeechKey = '',
     Map<String, String>? difyConversationIds,
   })  : backends = backends ?? <AssistantBackend>[],
         difyConversationIds = difyConversationIds ?? <String, String>{};
@@ -31,12 +35,28 @@ class AssistantPrefs {
   String wakePhrase;
   String weatherCity;
   String baiduAlbumPath;
+
+  /// Baidu Netdisk access token. Empty means the home album stays on the
+  /// bundled family photo. Never log this value.
+  String baiduAccessToken;
   String haUrl;
   String haToken;
   String tutorPreference;
   String voiceLanguage;
   String activeSessionId;
+
+  /// Volcengine Ark key. Stored on device only. Never log this value.
+  String doubaoApiKey;
+
+  /// Ark endpoint id, for example ep-xxxx. Not a secret by itself.
+  String doubaoEndpoint;
+
+  /// Doubao speech-synthesis key. Not the Ark key. Never log this value.
+  String doubaoSpeechKey;
   final Map<String, String> difyConversationIds;
+
+  bool get doubaoReady =>
+      doubaoApiKey.trim().isNotEmpty && doubaoEndpoint.trim().isNotEmpty;
 
   HaSettings get ha => HaSettings(baseUrl: _trimSlash(haUrl), token: haToken.trim());
 
@@ -64,11 +84,15 @@ class AssistantPrefs {
         'wakePhrase': wakePhrase,
         'weatherCity': weatherCity,
         'baiduAlbumPath': baiduAlbumPath,
+        'baiduAccessToken': baiduAccessToken,
         'haUrl': haUrl,
         'haToken': haToken,
         'tutorPreference': tutorPreference,
         'voiceLanguage': voiceLanguage,
         'activeSessionId': activeSessionId,
+        'doubaoApiKey': doubaoApiKey,
+        'doubaoEndpoint': doubaoEndpoint,
+        'doubaoSpeechKey': doubaoSpeechKey,
         'difyConversationIds': difyConversationIds,
       };
 
@@ -98,11 +122,15 @@ class AssistantPrefs {
           : kDefaultWakePhrase,
       weatherCity: _weatherCity(json['weatherCity']),
       baiduAlbumPath: json['baiduAlbumPath'] as String? ?? kDefaultBaiduAlbumPath,
+      baiduAccessToken: json['baiduAccessToken'] as String? ?? '',
       haUrl: json['haUrl'] as String? ?? '',
       haToken: json['haToken'] as String? ?? '',
       tutorPreference: json['tutorPreference'] as String? ?? 'auto',
       voiceLanguage: json['voiceLanguage'] as String? ?? 'zh-CN',
       activeSessionId: json['activeSessionId'] as String? ?? '',
+      doubaoApiKey: json['doubaoApiKey'] as String? ?? '',
+      doubaoEndpoint: json['doubaoEndpoint'] as String? ?? '',
+      doubaoSpeechKey: json['doubaoSpeechKey'] as String? ?? '',
       difyConversationIds: ids,
     );
   }

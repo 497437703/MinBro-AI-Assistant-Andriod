@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:tablet_clock/assistant/album.dart';
@@ -11,11 +13,13 @@ import 'package:tablet_clock/assistant/dify_client.dart';
 import 'package:tablet_clock/assistant/home_assistant.dart';
 import 'package:tablet_clock/assistant/home_command.dart';
 import 'package:tablet_clock/assistant/knowledge_store.dart';
+import 'package:tablet_clock/assistant/local_voice.dart';
 import 'package:tablet_clock/assistant/models.dart';
 import 'package:tablet_clock/assistant/openai_client.dart';
 import 'package:tablet_clock/assistant/session_store.dart';
 import 'package:tablet_clock/assistant/tutor.dart';
 import 'package:tablet_clock/assistant/voice_bridge.dart';
+import 'package:tablet_clock/assistant/volc_tts.dart';
 import 'package:tablet_clock/assistant/wake_keywords.dart';
 import 'package:tablet_clock/assistant/weather.dart';
 import 'package:tablet_clock/assistant/xiaozhi_client.dart';
@@ -35,7 +39,9 @@ class AssistantState extends ChangeNotifier {
     this.startBackground = false,
     this.httpClient,
     BaiduAlbumClient? album,
-  }) : album = album ?? const BaiduAlbumClient();
+  }) : album = album ?? const BaiduAlbumClient() {
+    _bindVoice();
+  }
 
   final BackendStore backends;
   final SessionStore sessions;
@@ -48,9 +54,12 @@ class AssistantState extends ChangeNotifier {
   final bool startBackground;
   final http.Client? httpClient;
 
+  /// Sherpa starts after the clock is on screen. Tests can shorten this.
+  Duration wakeStartDelay = const Duration(seconds: 2);
+
   TalkPhase phase = TalkPhase.idle;
   FaceMood mood = FaceMood.calm;
-  String statusLine = '请说唤醒词开始对话';
+  String statusLine = '时钟已就绪';
   bool conversationOpen = false;
   WeatherNow? weatherNow;
   bool weatherFailed = false;
@@ -60,8 +69,26 @@ class AssistantState extends ChangeNotifier {
   List<AlbumPhoto> albumPhotos = const [AlbumPhoto.family];
   ChatSession? session;
   bool wakeReady = false;
+
+  /// Phrase that is actually being recorded. Saving the Doubao key must not
+  /// tear this down and restart a silent recorder.
+  String? _wakeArmedPhrase;
   String? lastError;
   bool _bootstrapped = false;
+  bool _clockInFront = true;
+  Timer? _listenTimer;
+
+  /// After a reply, wait this long with no new speech, then end and resume wake.
+  Duration listenIdle = const Duration(seconds: 8);
+
+  /// True from the moment a reply or TTS starts until it has finished.
+  /// Partials in that window must not arm [listenIdle].
+  bool _replyBusy = false;
+
+  /// Bumped whenever listening is stopped. A late [onRecordingStarted] from
+  /// the previous session must not mark [wakeReady].
+  int _micGeneration = 0;
+  int _acceptRecording = -1;
   XiaozhiClient? _xiaozhi;
   final Map<String, OpenAiCompatClient> _openAi = {};
 
@@ -95,7 +122,12 @@ class AssistantState extends ChangeNotifier {
     return state;
   }
 
-  static AssistantState memory({JsonStore? store}) {
+  static AssistantState memory({
+    JsonStore? store,
+    VoiceBridge? voice,
+    BaiduAlbumClient? album,
+    bool startBackground = false,
+  }) {
     final json = store ?? MemoryJsonStore();
     return AssistantState(
       backends: BackendStore(json),
@@ -104,8 +136,9 @@ class AssistantState extends ChangeNotifier {
       agenda: AgendaStore(json),
       home: HomeAssistantClient(client: http.Client()),
       weather: WeatherClient(client: http.Client()),
-      voice: VoiceBridge(),
-      startBackground: false,
+      voice: voice ?? VoiceBridge(),
+      album: album,
+      startBackground: startBackground,
     );
   }
 
@@ -119,24 +152,15 @@ class AssistantState extends ChangeNotifier {
     _bootstrapped = true;
     try {
       voice.attach();
-      voice.onWake = () {
-        unawaited(onWake());
-      };
-      voice.onSpeech = (text, {required isFinal}) {
-        if (isFinal && conversationOpen) unawaited(submitUserText(text));
-      };
-      voice.onStatus = (message) {
-        statusLine = message;
-        notifyListeners();
-      };
-      await refreshSidePanels();
+      await refreshSidePanels(loadAlbum: false);
     } catch (error) {
       statusLine = '部分功能未能启动';
       lastError = '$error';
       notifyListeners();
     }
-    // Clock/album first. Bind :wake (sherpa JNI) only after this delay.
-    Future<void>.delayed(const Duration(seconds: 2), () async {
+    // Clock first. Bind :wake (sherpa JNI) only after this delay.
+    // Wake first. The album download must not delay the microphone.
+    Future<void>.delayed(wakeStartDelay, () async {
       try {
         await _maybeStartWake();
       } catch (_) {
@@ -144,31 +168,71 @@ class AssistantState extends ChangeNotifier {
         statusLine = '语音未启动，时钟仍可用';
         notifyListeners();
       }
+      await _refreshAlbum();
+      notifyListeners();
     });
   }
 
-  Future<void> refreshSidePanels() async {
+  void _bindVoice() {
+    voice.onWake = () {
+      unawaited(onWake());
+    };
+    voice.onSpeech = noteSpeech;
+    voice.onStatus = (message) {
+      statusLine = message;
+      if (message.contains('未能') ||
+          message.contains('无法') ||
+          message.contains('已退出') ||
+          message.contains('需要麦克风')) {
+        wakeReady = false;
+        _wakeArmedPhrase = null;
+      }
+      notifyListeners();
+    };
+    voice.onRecordingStarted = () {
+      if (!_clockInFront || _acceptRecording != _micGeneration) return;
+      wakeReady = true;
+      if (conversationOpen) {
+        statusLine = '在听…继续说即可';
+      } else {
+        _wakeArmedPhrase = prefs.wakePhrase.trim();
+        statusLine = '请说「${prefs.wakePhrase}」开始对话';
+      }
+      notifyListeners();
+    };
+  }
+
+  /// Partials before the utterance is submitted reset the idle timer.
+  /// Partials during a reply or TTS must not start it.
+  void noteSpeech(String text, {required bool isFinal}) {
+    if (!conversationOpen) return;
+    if (text.trim().isEmpty) return;
+    if (!isFinal) {
+      if (_replyBusy || phase != TalkPhase.listening) return;
+      _armListenTimeout();
+      return;
+    }
+    unawaited(submitUserText(text));
+  }
+
+  Future<void> refreshSidePanels({bool loadAlbum = true}) async {
     docs = await knowledge.load();
     final events = await agenda.load();
-    final now = wallNow;
-    todayEvents = events
-        .where(
-          (e) =>
-              e.start.year == now.year &&
-              e.start.month == now.month &&
-              e.start.day == now.day,
-        )
-        .toList()
+    final now = DateTime.now();
+    todayEvents = events.where((event) => agendaCoversLocalDay(event, now)).toList()
       ..sort((a, b) => a.start.compareTo(b.start));
     await _refreshWeather();
     await _refreshHome();
-    await _refreshAlbum();
+    if (loadAlbum) await _refreshAlbum();
     notifyListeners();
   }
 
   Future<void> _refreshAlbum() async {
     try {
-      final result = await album.listFolder(prefs.baiduAlbumPath);
+      final result = await album.listFolder(
+        prefs.baiduAlbumPath,
+        accessToken: prefs.baiduAccessToken,
+      );
       albumPhotos = result.photos.isEmpty
           ? const [AlbumPhoto.family]
           : result.photos;
@@ -217,26 +281,33 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> _maybeStartWake() async {
+    if (!_clockInFront) return;
     if (conversationOpen) return;
     if (!prefs.wakeEnabled) {
-      await voice.stop();
+      _wakeArmedPhrase = null;
       wakeReady = false;
+      await voice.stop();
       return;
     }
+    final phrase = prefs.wakePhrase.trim();
+    if (wakeReady && _wakeArmedPhrase == phrase) return;
     final available = await voice.isAvailable();
+    if (!_clockInFront) return;
+    if (conversationOpen || !prefs.wakeEnabled) return;
     if (!available) {
       wakeReady = false;
-      statusLine = '本机没有语音识别，时钟仍可用';
+      statusLine = '本机唤醒模型不可用，时钟仍可用';
       notifyListeners();
       return;
     }
+    // Prompt text is set only from onRecordingStarted, after the mic is open.
+    final epoch = _micGeneration;
+    _acceptRecording = epoch;
     await voice.startWake(
       prefs.wakePhrase,
       encoded: encodeWakeKeywords(prefs.wakePhrase),
     );
-    wakeReady = true;
-    statusLine = '请说「${prefs.wakePhrase}」开始对话';
-    notifyListeners();
+    if (epoch != _micGeneration || !_clockInFront) return;
   }
 
   Future<void> onWake() async {
@@ -246,24 +317,63 @@ class AssistantState extends ChangeNotifier {
     mood = FaceMood.listening;
     statusLine = '在听…说完即可，不用按着';
     notifyListeners();
-    await voice.stop();
-    await voice.speak('我在');
-    await voice.startConversation();
+    _replyBusy = true;
+    try {
+      await _speakAndResume('我在', ack: true);
+    } finally {
+      _replyBusy = false;
+    }
+    _armListenTimeout();
   }
 
-  Future<void> toggleConversation() async {
-    if (conversationOpen) {
-      await endConversation();
-    } else {
-      await onWake();
-    }
+  /// Spoken end, or silence after a reply. There is no mic button.
+  bool isSpokenEnd(String text) {
+    final heard = text.replaceAll(RegExp(r'\s+'), '');
+    const phrases = {'结束', '结束对话', '再见', '拜拜', '退出', '不用了', '停止'};
+    return phrases.contains(heard);
+  }
+
+  void _armListenTimeout() {
+    _listenTimer?.cancel();
+    if (!conversationOpen) return;
+    _listenTimer = Timer(listenIdle, () {
+      if (conversationOpen) unawaited(endConversation());
+    });
+  }
+
+  /// The clock left the foreground for another app. The mic must stop.
+  Future<void> pauseForOtherApp() async {
+    _clockInFront = false;
+    _micGeneration++;
+    _listenTimer?.cancel();
+    conversationOpen = false;
+    wakeReady = false;
+    _wakeArmedPhrase = null;
+    phase = TalkPhase.idle;
+    mood = FaceMood.calm;
+    await voice.stopSpeak();
+    await voice.stop();
+  }
+
+  /// Wake restarts only after the clock is in front again.
+  Future<void> onClockForeground() async {
+    if (_clockInFront) return;
+    _micGeneration++;
+    _clockInFront = true;
+    wakeReady = false;
+    _wakeArmedPhrase = null;
+    await _maybeStartWake();
   }
 
   Future<void> endConversation() async {
+    _listenTimer?.cancel();
+    _micGeneration++;
     conversationOpen = false;
+    _wakeArmedPhrase = null;
+    wakeReady = false;
     phase = TalkPhase.idle;
     mood = FaceMood.calm;
-    statusLine = wakeReady ? '请说「${prefs.wakePhrase}」' : '请说唤醒词';
+    statusLine = '正在打开麦克风';
     notifyListeners();
     await voice.stopSpeak();
     await voice.stop();
@@ -301,8 +411,13 @@ class AssistantState extends ChangeNotifier {
   }
 
   Future<void> submitUserText(String raw) async {
+    _listenTimer?.cancel();
     var text = raw.trim();
     if (text.isEmpty) return;
+    if (isSpokenEnd(text)) {
+      await endConversation();
+      return;
+    }
     final wake = prefs.wakePhrase.trim();
     if (wake.isNotEmpty &&
         (text == wake || (text.endsWith(wake) && text.length <= wake.length + 2))) {
@@ -311,12 +426,20 @@ class AssistantState extends ChangeNotifier {
         return;
       }
       text = text.replaceAll(wake, '').trim();
-      if (text.isEmpty) return;
+      if (text.isEmpty) {
+        phase = TalkPhase.listening;
+        mood = FaceMood.listening;
+        statusLine = '在听…继续说即可';
+        notifyListeners();
+        _armListenTimeout();
+        return;
+      }
     }
     lastError = null;
     phase = TalkPhase.thinking;
     mood = FaceMood.thinking;
     statusLine = '在想…';
+    _replyBusy = true;
     notifyListeners();
 
     final current = await ensureSession();
@@ -329,6 +452,7 @@ class AssistantState extends ChangeNotifier {
     await sessions.touch(current);
     notifyListeners();
 
+    var followUp = false;
     try {
       final reply = await _route(text, current);
       current.turns.add(
@@ -344,33 +468,34 @@ class AssistantState extends ChangeNotifier {
       mood = FaceMood.speaking;
       statusLine = reply.length > 24 ? '${reply.substring(0, 24)}…' : reply;
       notifyListeners();
-      await voice.stop();
-      await voice.speak(reply);
+      await _speakAndResume(reply);
       if (conversationOpen) {
         phase = TalkPhase.listening;
         mood = FaceMood.listening;
         statusLine = '在听…继续说即可';
-        notifyListeners();
-        await voice.startConversation();
-        return;
+        followUp = true;
+      } else {
+        phase = TalkPhase.idle;
+        mood = FaceMood.calm;
+        statusLine = '正在打开麦克风';
       }
-      phase = TalkPhase.idle;
-      mood = FaceMood.calm;
-      statusLine = wakeReady ? '请说「${prefs.wakePhrase}」' : '请说唤醒词';
     } catch (error) {
       lastError = error.toString();
       phase = TalkPhase.idle;
       mood = FaceMood.sad;
       statusLine = '没能回复，请检查模型配置';
+    } finally {
+      _replyBusy = false;
     }
     notifyListeners();
-    if (conversationOpen) {
-      phase = TalkPhase.listening;
-      mood = FaceMood.listening;
-      await voice.startConversation();
-    } else {
+    if (!conversationOpen) {
       await _maybeStartWake();
+      return;
     }
+    phase = TalkPhase.listening;
+    mood = FaceMood.listening;
+    if (!followUp) await voice.startConversation();
+    _armListenTimeout();
   }
 
   Future<String> _route(String text, ChatSession current) async {
@@ -389,16 +514,110 @@ class AssistantState extends ChangeNotifier {
       return '$verb ${matches.map((d) => d.name).join('、')}。';
     }
 
+    final listed = answerTodayAgenda(text, todayEvents);
+    if (listed != null) return listed;
+
     final agenda = parseAgendaCommand(text, now: wallNow);
     if (agenda != null) {
       return _applyAgenda(agenda);
     }
 
+    final clock = answerClock(text, wallNow);
+    if (clock != null) return clock;
+
+    final weatherLine = answerWeather(
+      text,
+      city: prefs.weatherCity,
+      weather: weatherNow,
+    );
+    if (weatherLine != null) return weatherLine;
+
+    if (prefs.doubaoReady) {
+      return _askDoubao(text, current.id);
+    }
+
     final backend = prefs.active;
     if (backend == null) {
-      throw Exception('还没有配置 AI 模型。打开设置 → AI模型 或 小智。');
+      throw Exception('还没有配置豆包。打开设置 → AI模型，填写 API Key 和接入点/模型。');
     }
     return _askBackend(backend, text, current.id);
+  }
+
+  Future<void> _speakAndResume(String text, {bool ack = false}) async {
+    await voice.stop();
+    try {
+      if (ack) {
+        await voice.speak('我在', timeoutMs: 3000);
+      } else {
+        await _speakReply(text);
+      }
+    } catch (_) {
+      await voice.speak('我在', timeoutMs: 2000);
+    }
+    if (!conversationOpen) return;
+    phase = TalkPhase.listening;
+    mood = FaceMood.listening;
+    notifyListeners();
+    await voice.startConversation();
+  }
+
+  Future<void> _speakReply(String text) async {
+    final key = prefs.doubaoSpeechKey.trim();
+    if (key.isEmpty) {
+      await voice.speak(text);
+      return;
+    }
+    for (final chunk in chunkSpeech(text)) {
+      if (!conversationOpen) return;
+      final audio = await synthesizeVolcTts(
+        apiKey: key,
+        text: chunk,
+        client: httpClient,
+      );
+      if (audio == null || audio.isEmpty) {
+        await voice.speak(chunk);
+        continue;
+      }
+      final code = await voice.playAudio(audio);
+      if (code < 0 || !conversationOpen) return;
+      if (code == 0) await voice.speak(chunk);
+    }
+  }
+
+  Future<String> _askDoubao(String text, String sessionId) async {
+    final endpoint = prefs.doubaoEndpoint.trim();
+    final key = prefs.doubaoApiKey.trim();
+    if (endpoint.isEmpty || key.isEmpty) {
+      throw Exception('还没有配置豆包。打开设置 → AI模型，填写 API Key 和接入点/模型。');
+    }
+    final client = _openAi.putIfAbsent(
+      'doubao:$endpoint',
+      () => OpenAiCompatClient(
+        apiKey: key,
+        baseUrl: BackendKind.doubao.defaultBaseUrl,
+        model: endpoint,
+        httpClient: httpClient,
+      ),
+    );
+    if (client.apiKey != key || client.model != endpoint) {
+      _openAi['doubao:$endpoint'] = OpenAiCompatClient(
+        apiKey: key,
+        baseUrl: BackendKind.doubao.defaultBaseUrl,
+        model: endpoint,
+        httpClient: httpClient,
+      );
+    }
+    final active = _openAi['doubao:$endpoint']!;
+    try {
+      return await active.send(
+        message: text,
+        sessionId: sessionId,
+        maxTokens: 1024,
+        systemPrompt: '你是台历时钟里的语音助手。用简短口语中文回答，不要用 Markdown。',
+      );
+    } catch (_) {
+      throw Exception('豆包没有回复。请检查设置里的 API Key 和接入点/模型。');
+    }
   }
 
   Future<String> askTutor(String text) async {
@@ -536,11 +755,97 @@ class AssistantState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> addTodayEvent({required String title, required DateTime start}) async {
+    final text = title.trim();
+    if (text.isEmpty) return;
+    await agenda.add(title: text, start: start);
+    await refreshSidePanels();
+    notifyListeners();
+  }
+
+  /// Merge today's on-device calendar into the local list. No browser login.
+  Future<void> syncTodayAgenda() async {
+    final remote = await _readDeviceToday();
+    if (remote == null || !remote.ok) {
+      await refreshSidePanels();
+      statusLine = '没有读到系统日历，本地日程已刷新';
+      notifyListeners();
+      return;
+    }
+    if (!remote.granted) {
+      await refreshSidePanels();
+      statusLine = '没有日历权限，本地日程还在';
+      notifyListeners();
+      return;
+    }
+    final local = await agenda.load();
+    final kept = local.where((event) => !event.id.startsWith('cal:')).toList();
+    final seen = <String>{
+      for (final event in kept) _eventKey(event.title, event.start),
+    };
+    final merged = [...kept];
+    for (final item in remote.events) {
+      final start = DateTime.fromMillisecondsSinceEpoch(item.start);
+      final end = item.end == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(item.end!);
+      if (!seen.add(_eventKey(item.title, start))) continue;
+      merged.add(
+        AgendaEvent(
+          id: 'cal:${item.start}:${item.title.hashCode}',
+          title: item.title,
+          start: start,
+          end: end,
+        ),
+      );
+    }
+    await agenda.replaceAll(merged);
+    await refreshSidePanels();
+    statusLine = remote.events.isEmpty ? '系统日历今天没有日程' : '已同步今天的系统日历';
+    notifyListeners();
+  }
+
   Future<void> savePrefs() async {
     await backends.save();
     await _maybeStartWake();
     await refreshSidePanels();
     notifyListeners();
+  }
+
+  String _eventKey(String title, DateTime start) {
+    return '$title|${start.year}-${start.month}-${start.day}-${start.hour}-${start.minute}';
+  }
+
+  Future<
+      ({
+        bool granted,
+        bool ok,
+        List<({String title, int start, int? end})> events,
+      })?> _readDeviceToday() async {
+    try {
+      final raw = await const MethodChannel('cn.wumin.clock/calendar')
+          .invokeMethod<Object?>('todayEvents');
+      if (raw is! Map) return null;
+      final events = <({String title, int start, int? end})>[];
+      final list = raw['events'];
+      if (list is List) {
+        for (final item in list) {
+          if (item is! Map) continue;
+          final title = (item['title'] as String? ?? '').trim();
+          final start = (item['start'] as num?)?.toInt() ?? 0;
+          final end = (item['end'] as num?)?.toInt();
+          if (title.isEmpty || start <= 0) continue;
+          events.add((title: title, start: start, end: end));
+        }
+      }
+      return (
+        granted: raw['granted'] == true,
+        ok: raw['ok'] != false,
+        events: events,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   @override

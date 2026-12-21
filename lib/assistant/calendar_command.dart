@@ -33,11 +33,14 @@ AgendaCommand? parseAgendaCommand(String raw, {required DateTime now}) {
   final delete = RegExp(r'^(删除|取消|去掉|删掉)').hasMatch(text);
   final update = !delete &&
       RegExp(r'^(修改|更改)|改到|改成|改成|改一下').hasMatch(text);
+  // A bare 日程/行程 is not a create. Questions never create an event.
   final create = !delete &&
       !update &&
-      (RegExp(r'^(添加|新建|创建|安排|记)').hasMatch(text) ||
-          _agendaCue.hasMatch(text));
+      RegExp(r'^(添加|新建|创建|安排|记)').hasMatch(text);
   if (!delete && !update && !create) return null;
+  final question = RegExp(r'[？?]').hasMatch(raw) ||
+      RegExp(r'什么|哪些|怎么样|如何|是不是|有没有|哪天|几点|几条|吗|呢').hasMatch(text);
+  if (question && !delete && !update) return null;
 
   final allToday = delete &&
       RegExp(r'全部|所有|今天的日程|今日日程').hasMatch(text);

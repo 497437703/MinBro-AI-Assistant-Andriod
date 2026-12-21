@@ -24,7 +24,9 @@ void main() {
     expect(manifest, contains('android:value="false"'));
     expect(manifest, contains('android:extractNativeLibs="true"'));
     expect(manifest, contains('android:label="时钟"'));
-    expect(manifest, contains('sensorLandscape'));
+    expect(manifest, isNot(contains('screenOrientation')));
+    expect(manifest, isNot(contains('sensorLandscape')));
+    expect(manifest, isNot(contains('landscape')));
     expect(manifest, contains('.AlarmReceiver'));
     expect(manifest, contains('BOOT_COMPLETED'));
     expect(manifest, contains('enableOnBackInvokedCallback'));
@@ -39,6 +41,7 @@ void main() {
     final mainActivity =
         File('android/app/src/main/kotlin/cn/wumin/clock/MainActivity.kt').readAsStringSync();
     expect(mainActivity, contains('class MainActivity : FlutterFragmentActivity'));
+    expect(mainActivity, contains('onRequestPermissionsResult'));
     expect(mainActivity, isNot(contains('import io.flutter.embedding.android.FlutterActivity')));
     final ringActivity =
         File('android/app/src/main/kotlin/cn/wumin/clock/RingActivity.kt').readAsStringSync();
@@ -87,6 +90,8 @@ void main() {
     expect(before, isNot(contains('SherpaVoice')));
     expect(before, isNot(contains('KeywordSpotter')));
     expect(main, contains('immersiveSticky'));
+    expect(main, isNot(contains('setPreferredOrientations')));
+    expect(main, isNot(contains('DeviceOrientation')));
     expect(before, isNot(contains('VoiceBridge')));
     expect(before, isNot(contains('SpeechRecognizer')));
     expect(before, isNot(contains('RECORD_AUDIO')));
@@ -101,6 +106,7 @@ void main() {
         File('android/app/src/main/kotlin/cn/wumin/clock/SherpaVoice.kt').readAsStringSync();
     expect(sherpa, contains('loadLibrary'));
     expect(sherpa, contains('KeywordSpotter'));
+    expect(sherpa, contains('silenceCommitMs'));
     final wakeService =
         File('android/app/src/main/kotlin/cn/wumin/clock/WakeService.kt').readAsStringSync();
     expect(wakeService, contains('SherpaVoice'));
@@ -111,14 +117,17 @@ void main() {
     final tts = File('android/app/src/main/kotlin/cn/wumin/clock/ClockTts.kt').readAsStringSync();
     expect(tts, contains('TextToSpeech'));
     expect(tts, contains('STREAM_MUSIC'));
+    expect(tts, contains('playCue'));
+    expect(tts, contains('R.raw.chime'));
     expect(tts, isNot(contains('OnBackInvokedCallback')));
     final tab = File('lib/assistant/ui/assistant_tab.dart').readAsStringSync();
     expect(tab, contains('addPostFrameCallback'));
     expect(tab, contains('bootstrapAfterFirstFrame'));
     expect(tab, contains('CircularAlbum'));
-    expect(tab, contains('box.maxHeight * 0.62'));
-    expect(tab, contains('400.0'));
+    expect(tab, contains('clamp(180.0, 280.0)'));
     expect(tab, contains('今日日程'));
+    expect(tab, contains('AppShortcutStrip'));
+    expect(tab, contains('Orientation.landscape'));
     expect(tab, contains('flex: 2'));
     expect(tab, contains('flex: 1'));
     expect(tab, isNot(contains('clamp(112.0, 156.0)')));
@@ -129,7 +138,9 @@ void main() {
     expect(tab, isNot(contains('也可以打字')));
     expect(tab, isNot(contains('assistant-album-status')));
     expect(tab, isNot(contains('albumStatus')));
-    expect(tab, contains('assistant-mic'));
+    expect(tab, isNot(contains('assistant-mic')));
+    expect(tab, isNot(contains('toggleConversation')));
+    expect(tab, isNot(contains('Icons.mic')));
 
     final state = File('lib/assistant/assistant_state.dart').readAsStringSync();
     expect(state, contains('startWake'));
@@ -137,7 +148,20 @@ void main() {
     expect(state, contains('bootstrapAfterFirstFrame'));
     expect(state, contains('Duration(seconds: 2)'));
     expect(state, contains('voice.speak'));
-    expect(state, contains("voice.speak('我在')"));
+    expect(state, contains("voice.speak('我在'"));
+    expect(state, contains('onRecordingStarted'));
+    expect(state, contains('if (wakeReady && _wakeArmedPhrase == phrase) return;'));
+    expect(state, contains('if (!_clockInFront) return;'));
+    expect(state, contains('_acceptRecording != _micGeneration'));
+    expect(state, contains('Wake first. The album download must not delay the microphone.'));
+    final wakeFirst = state.indexOf('Wake first. The album download must not delay the microphone.');
+    expect(state.indexOf('await _maybeStartWake();', wakeFirst), lessThan(state.indexOf('await _refreshAlbum();', wakeFirst)));
+    expect(state, contains('pauseForOtherApp'));
+    expect(state, contains('isSpokenEnd'));
+    expect(state, contains('listenIdle'));
+    expect(state, isNot(contains('toggleConversation')));
+    expect(state, contains('synthesizeVolcTts'));
+    expect(state, contains('answerClock'));
     expect(state, isNot(contains('SherpaVoice')));
     expect(state, isNot(contains('beginHoldTalk')));
 
@@ -145,7 +169,9 @@ void main() {
       'android/app/src/main/kotlin/cn/wumin/clock/VoiceBridge.kt',
     ).readAsStringSync();
     expect(kotlin, contains('startWake'));
-    expect(kotlin, contains('SpeechRecognizer'));
+    expect(kotlin, contains('onRequestPermissionsResult'));
+    expect(kotlin, contains('scheduleRestart'));
+    expect(kotlin, isNot(contains('SpeechRecognizer')));
     expect(kotlin, contains('WakeIpc'));
     expect(kotlin, contains('ClockTts'));
     expect(kotlin, contains('setClassName'));
@@ -156,6 +182,48 @@ void main() {
     expect(kotlin, isNot(contains('FlutterActivity')));
     expect(kotlin, isNot(contains('OnBackInvokedCallback')));
     expect(kotlin, isNot(contains('WakeService::class')));
+
+    final shortcuts = File('lib/assistant/ui/app_shortcuts.dart').readAsStringSync();
+    expect(shortcuts, contains('QQ音乐'));
+    expect(shortcuts, contains('英语听说'));
+    expect(shortcuts, contains('央视新闻'));
+    expect(shortcuts, contains('assistant-app-add'));
+    expect(shortcuts, isNot(contains('PageView')));
+    expect(shortcuts, isNot(contains('http://')));
+    expect(shortcuts, isNot(contains('https://')));
+    final launcher = File('lib/native/app_launcher.dart').readAsStringSync();
+    expect(launcher, contains('cn.wumin.clock/apps'));
+    expect(launcher, contains('installed'));
+    expect(launcher, isNot(contains('http')));
+    final nativeLauncher = File(
+      'android/app/src/main/kotlin/cn/wumin/clock/AppLauncher.kt',
+    ).readAsStringSync();
+    expect(nativeLauncher, contains('getLaunchIntentForPackage'));
+    expect(nativeLauncher, contains('queryIntentActivities'));
+    expect(nativeLauncher, contains('recycle = false'));
+    expect(nativeLauncher, contains('killBackgroundProcesses'));
+    expect(nativeLauncher, contains('removeTask'));
+    expect(nativeLauncher, contains('forceStopPackage'));
+    expect(nativeLauncher, contains('moveTaskToFront'));
+    expect(nativeLauncher, contains('current(context)?.announced = true'));
+    expect(nativeLauncher, isNot(contains('open.announced = true')));
+    expect(nativeLauncher, isNot(contains('KEYCODE_MEDIA_STOP')));
+    expect(nativeLauncher, isNot(contains('dispatchMediaKeyEvent')));
+    expect(nativeLauncher, isNot(contains('ACTION_VIEW')));
+    final settings = File('lib/assistant/ui/settings_screen.dart').readAsStringSync();
+    expect(settings, contains('doubao-settings-row'));
+    expect(settings, contains('class DoubaoSettingsPage'));
+    expect(
+      File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+      contains('KILL_BACKGROUND_PROCESSES'),
+    );
+    expect(nativeLauncher, isNot(contains('http')));
+    expect(nativeLauncher, isNot(contains('SherpaVoice')));
+    final host = File(
+      'android/app/src/main/kotlin/cn/wumin/clock/MainActivity.kt',
+    ).readAsStringSync();
+    expect(host, contains('AppLauncher.handle'));
+    expect(host, contains('FlutterFragmentActivity'));
   });
 
   test('native ring uses MediaPlayer, STREAM_MUSIC and setAlarmClock', () {

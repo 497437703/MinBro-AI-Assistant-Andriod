@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tablet_clock/assistant/album.dart';
+import 'package:tablet_clock/assistant/assistant_state.dart';
 import 'package:tablet_clock/assistant/backend_store.dart';
 import 'package:tablet_clock/assistant/dify_client.dart';
 import 'package:tablet_clock/assistant/home_assistant.dart';
@@ -204,6 +206,152 @@ void main() {
     expect(listed.photos, hasLength(1));
     expect(listed.photos.single.asset, kDefaultAlbumAsset);
     expect(listed.status, isEmpty);
+
+    final signedIn = BaiduAlbumClient(
+      client: MockClient((request) async {
+        if (request.url.queryParameters['method'] == 'list') {
+          return http.Response(
+            jsonEncode({
+              'errno': 0,
+              'list': [
+                {
+                  'server_filename': 'a.jpg',
+                  'category': 3,
+                  'thumbs': {'url3': 'https://thumb.example/a.jpg'},
+                },
+                {
+                  'server_filename': 'b.jpg',
+                  'category': 3,
+                  'thumbs': {'url3': 'https://thumb.example/b.jpg'},
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response.bytes([1, 2, 3, 4], 200);
+      }),
+    );
+    final photos = await signedIn.listFolder(
+      '/照片/全家福',
+      accessToken: 'token',
+    );
+    expect(photos.oauthBlocked, isFalse);
+    expect(photos.status, isEmpty);
+    expect(photos.photos, hasLength(2));
+    expect(photos.photos.every((photo) => photo.bytes != null), isTrue);
+  });
+
+  test('spoken end and silence resume wake, and leaving stops the mic', () async {
+    final voice = _FakeVoice();
+    final state = AssistantState.memory(voice: voice);
+    state.conversationOpen = true;
+    await state.submitUserText('再见');
+    expect(state.conversationOpen, isFalse);
+    expect(voice.stopped, isTrue);
+    expect(voice.startedWake, isTrue);
+
+    voice.startedWake = false;
+    state.conversationOpen = true;
+    state.listenIdle = const Duration(milliseconds: 30);
+    await state.submitUserText('现在几点');
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(state.conversationOpen, isFalse);
+    expect(voice.startedWake, isTrue);
+
+    voice
+      ..startedWake = false
+      ..stopped = false;
+    state.wakeReady = true;
+    await state.pauseForOtherApp();
+    expect(voice.stopped, isTrue);
+    expect(voice.startedWake, isFalse);
+    voice.onRecordingStarted?.call();
+    expect(state.wakeReady, isFalse);
+    await state.onClockForeground();
+    expect(voice.startedWake, isTrue);
+    expect(state.wakeReady, isFalse);
+  });
+
+  test('partial speech resets the idle timer and a bare wake phrase arms it', () async {
+    final voice = _FakeVoice();
+    final state = AssistantState.memory(voice: voice);
+    state.conversationOpen = true;
+    state.phase = TalkPhase.listening;
+    state.listenIdle = const Duration(milliseconds: 40);
+    state.noteSpeech('现在', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    state.noteSpeech('现在几点', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(state.conversationOpen, isFalse);
+
+    state.conversationOpen = true;
+    state.listenIdle = const Duration(milliseconds: 40);
+    await state.submitUserText('小智');
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    expect(state.conversationOpen, isFalse);
+  });
+
+  test('partials during a reply do not end the conversation', () async {
+    final voice = _GatedVoice();
+    final state = AssistantState.memory(voice: voice);
+    state.listenIdle = const Duration(milliseconds: 30);
+    final wake = state.onWake();
+    await Future<void>.delayed(Duration.zero);
+    state.noteSpeech('嗯', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(state.conversationOpen, isTrue);
+    voice.release();
+    await wake;
+    expect(state.conversationOpen, isTrue);
+
+    voice.rearm();
+    final reply = state.submitUserText('现在几点');
+    await Future<void>.delayed(Duration.zero);
+    state.noteSpeech('现在', isFinal: false);
+    state.noteSpeech('几点', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(state.conversationOpen, isTrue);
+    voice.release();
+    await reply;
+    expect(state.conversationOpen, isTrue);
+    state.noteSpeech('再问', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(state.conversationOpen, isFalse);
+  });
+
+  test('leaving during wake startup does not start the microphone', () async {
+    final voice = _SlowVoice();
+    final state = AssistantState.memory(voice: voice);
+    await state.pauseForOtherApp();
+    final pending = state.onClockForeground();
+    await Future<void>.delayed(Duration.zero);
+    await state.pauseForOtherApp();
+    voice.release();
+    await pending;
+    expect(voice.startedWake, isFalse);
+    voice.onRecordingStarted?.call();
+    expect(state.wakeReady, isFalse);
+  });
+
+  test('wake starts before the album folder is downloaded', () async {
+    final order = <String>[];
+    final state = AssistantState.memory(
+      voice: _OrderVoice(order),
+      album: _OrderAlbum(order),
+      startBackground: true,
+    );
+    state.prefs.weatherCity = '';
+    state.wakeStartDelay = Duration.zero;
+    await state.bootstrapAfterFirstFrame();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(order, ['wake', 'album']);
   });
 
   test('HA states keep lights, covers, fan, heater, switch, climate', () {
@@ -251,4 +399,94 @@ void main() {
     expect(pump!.kind, HomeDeviceKind.outlet);
     expect(pump.name, '阳台');
   });
+}
+
+class _FakeVoice extends VoiceBridge {
+  bool stopped = false;
+  bool startedWake = false;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<bool> startWake(String phrase, {String encoded = ''}) async {
+    startedWake = true;
+    return true;
+  }
+
+  @override
+  Future<bool> startConversation() async => true;
+
+  @override
+  Future<void> speak(String text, {int timeoutMs = 4000}) async {}
+
+  @override
+  Future<void> stopSpeak() async {}
+
+  @override
+  Future<void> stop() async {
+    stopped = true;
+  }
+}
+
+class _GatedVoice extends _FakeVoice {
+  Completer<void> _gate = Completer<void>();
+
+  void release() {
+    if (!_gate.isCompleted) _gate.complete();
+  }
+
+  void rearm() {
+    if (_gate.isCompleted) _gate = Completer<void>();
+  }
+
+  @override
+  Future<void> speak(String text, {int timeoutMs = 4000}) async {
+    await _gate.future;
+  }
+}
+
+class _SlowVoice extends _FakeVoice {
+  final Completer<void> _gate = Completer<void>();
+
+  void release() {
+    if (!_gate.isCompleted) _gate.complete();
+  }
+
+  @override
+  Future<bool> isAvailable() async {
+    await _gate.future;
+    return true;
+  }
+}
+
+class _OrderVoice extends _FakeVoice {
+  _OrderVoice(this.order);
+
+  final List<String> order;
+
+  @override
+  Future<bool> startWake(String phrase, {String encoded = ''}) async {
+    order.add('wake');
+    return super.startWake(phrase, encoded: encoded);
+  }
+}
+
+class _OrderAlbum extends BaiduAlbumClient {
+  _OrderAlbum(this.order);
+
+  final List<String> order;
+
+  @override
+  Future<BaiduAlbumResult> listFolder(
+    String folderPath, {
+    String accessToken = '',
+  }) async {
+    order.add('album');
+    return const BaiduAlbumResult(
+      photos: [AlbumPhoto.family],
+      status: '',
+      oauthBlocked: true,
+    );
+  }
 }

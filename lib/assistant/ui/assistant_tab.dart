@@ -1,19 +1,18 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tablet_clock/assistant/assistant_state.dart';
 import 'package:tablet_clock/assistant/calendar_command.dart';
 import 'package:tablet_clock/assistant/civil_time.dart';
 import 'package:tablet_clock/assistant/models.dart';
+import 'package:tablet_clock/assistant/ui/app_shortcuts.dart';
 import 'package:tablet_clock/assistant/ui/circular_album.dart';
-import 'package:tablet_clock/assistant/ui/settings_screen.dart';
 import 'package:tablet_clock/native/alarm_bridge.dart';
 import 'package:tablet_clock/theme/clock_theme.dart';
 
-/// Landscape kiosk home: left ~2/3 circular album + live clock, right 1/3
-/// 今日日程. Speak the wake word, then talk — no text field.
-/// Settings is a small gear at the bottom-right. 家教 and 物联 are not here.
+/// Follows the tablet. Landscape: clock and album on the left, 今日日程 on
+/// the right. Portrait: clock on top, 今日日程 under it. App icons sit below
+/// both. Speak the wake word 「小智」. There is no tap-to-talk button.
 class AssistantTab extends StatefulWidget {
   const AssistantTab({
     super.key,
@@ -94,15 +93,6 @@ class _AssistantTabState extends State<AssistantTab> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AssistantSettingsScreen(assistant: widget.assistant),
-      ),
-    );
-    await widget.assistant.refreshSidePanels();
-  }
-
   Future<void> _editCity() async {
     final controller = TextEditingController(
       text: widget.assistant.prefs.weatherCity,
@@ -138,6 +128,36 @@ class _AssistantTabState extends State<AssistantTab> {
     controller.dispose();
     if (ok != true) return;
     await widget.assistant.setWeatherCity(city.isEmpty ? '北京' : city);
+  }
+
+  Widget _clockRow(AssistantState assistant, ChatTurn? last) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final album = (box.maxWidth * 0.36).clamp(180.0, 280.0);
+        return SizedBox(
+          height: album,
+          child: Row(
+            children: [
+              CircularAlbum(
+                photos: assistant.albumPhotos,
+                size: album,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: _clockBlock(assistant, last),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _clockBlock(AssistantState assistant, ChatTurn? last) {
@@ -189,32 +209,17 @@ class _AssistantTabState extends State<AssistantTab> {
             ),
           ),
         ),
-        const SizedBox(height: 4),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              key: const ValueKey('assistant-mic'),
-              tooltip: assistant.conversationOpen ? '结束对话' : '开始对话',
-              onPressed: assistant.toggleConversation,
-              iconSize: 32,
-              icon: Icon(
-                assistant.conversationOpen ? Icons.mic : Icons.mic_none,
-                color: assistant.phase == TalkPhase.listening
-                    ? ClockColors.orange
-                    : ClockColors.secondary,
-              ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IconButton(
+            tooltip: '新对话',
+            onPressed: assistant.newConversation,
+            iconSize: 28,
+            icon: const Icon(
+              Icons.add_comment_outlined,
+              color: ClockColors.secondary,
             ),
-            IconButton(
-              tooltip: '新对话',
-              onPressed: assistant.newConversation,
-              iconSize: 32,
-              icon: const Icon(
-                Icons.add_comment_outlined,
-                color: ClockColors.secondary,
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -275,6 +280,29 @@ class _AssistantTabState extends State<AssistantTab> {
                       },
                     ),
             ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    key: const ValueKey('assistant-agenda-add'),
+                    onPressed: () => _addTodayEvent(context, assistant),
+                    icon: const Icon(Icons.add, color: ClockColors.orange),
+                    label: const Text('添加日程'),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton.icon(
+                    key: const ValueKey('assistant-agenda-sync'),
+                    onPressed: () {
+                      unawaited(assistant.syncTodayAgenda());
+                    },
+                    icon: const Icon(Icons.sync, color: ClockColors.orange),
+                    label: const Text('同步'),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -298,73 +326,118 @@ class _AssistantTabState extends State<AssistantTab> {
     final assistant = widget.assistant;
     final turns = assistant.session?.turns ?? const <ChatTurn>[];
     final last = turns.isEmpty ? null : turns.last;
-    return Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 56, 8),
-          child: Column(
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final widthCap = box.maxWidth * 2 / 3 - 48;
-                    final cap = math.min(
-                      box.maxHeight,
-                      math.min(400.0, widthCap),
-                    );
-                    final floor = math.min(240.0, cap);
-                    final side = (box.maxHeight * 0.62).clamp(floor, cap);
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              CircularAlbum(
-                                photos: assistant.albumPhotos,
-                                size: side,
-                              ),
-                              const SizedBox(width: 24),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: _clockBlock(assistant, last),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+    final landscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      child: Column(
+        children: [
+          Expanded(
+            child: landscape
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _clockRow(assistant, last),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          flex: 1,
-                          child: _agendaPane(assistant),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 1,
+                        child: _agendaPane(assistant),
+                      ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      _clockRow(assistant, last),
+                      const SizedBox(height: 12),
+                      Expanded(child: _agendaPane(assistant)),
+                    ],
+                  ),
           ),
-        ),
-        Positioned(
-          right: 4,
-          bottom: 4,
-          child: IconButton(
-            key: const ValueKey('assistant-settings'),
-            tooltip: '设置',
-            iconSize: 22,
-            onPressed: _openSettings,
-            icon: const Icon(Icons.settings, size: 22, color: ClockColors.secondary),
+          const SizedBox(height: 8),
+          AppShortcutStrip(
+            onLeave: widget.assistant.pauseForOtherApp,
+            onStay: widget.assistant.onClockForeground,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
+}
+
+Future<void> _addTodayEvent(BuildContext context, AssistantState assistant) async {
+  final title = TextEditingController();
+  var when = DateTime.now();
+  final added = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      return StatefulBuilder(
+        builder: (context, setLocal) {
+          return AlertDialog(
+            backgroundColor: ClockColors.surface,
+            title: const Text('添加今日日程'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: title,
+                  autofocus: true,
+                  style: const TextStyle(fontSize: 20),
+                  decoration: const InputDecoration(
+                    hintText: '标题',
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: TimeOfDay.fromDateTime(when),
+                      );
+                      if (picked == null) return;
+                      setLocal(() {
+                        when = DateTime(
+                          when.year,
+                          when.month,
+                          when.day,
+                          picked.hour,
+                          picked.minute,
+                        );
+                      });
+                    },
+                    child: Text(
+                      '时间 ${formatAgendaTime(when)}',
+                      style: const TextStyle(fontSize: 18),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('添加'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+  final text = title.text.trim();
+  title.dispose();
+  if (added != true || text.isEmpty) return;
+  await assistant.addTodayEvent(title: text, start: when);
 }

@@ -8,6 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 /// does not load predictive-back types missing on Android 8.1.
 class MainActivity : FlutterFragmentActivity() {
     private var voice: VoiceBridge? = null
+    private var appsChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -24,11 +25,37 @@ class MainActivity : FlutterFragmentActivity() {
         val bridge = VoiceBridge(this, voiceChannel)
         voice = bridge
         voiceChannel.setMethodCallHandler { call, result -> bridge.handle(call, result) }
+        val calendarChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DeviceCalendar.CHANNEL,
+        )
+        calendarChannel.setMethodCallHandler { call, result ->
+            DeviceCalendar.handle(this, call, result)
+        }
+        val apps = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AppLauncher.CHANNEL,
+        )
+        appsChannel = apps
+        apps.setMethodCallHandler { call, result ->
+            AppLauncher.handle(this, call, result)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        voice?.onRequestPermissionsResult(requestCode, grantResults)
+        DeviceCalendar.onRequestPermissionsResult(this, requestCode, grantResults)
     }
 
     override fun onResume() {
         super.onResume()
         AppForeground.resumed = true
+        appsChannel?.let { AppLauncher.onForeground(this, it) }
     }
 
     override fun onPause() {
@@ -42,6 +69,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         voice?.dispose()
         voice = null
+        AppLauncher.onHostDestroyed()
         super.onDestroy()
     }
 }

@@ -22,6 +22,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
   late final TextEditingController _phrase;
   late final TextEditingController _city;
   late final TextEditingController _albumPath;
+  late final TextEditingController _baiduToken;
   late final TextEditingController _haUrl;
   late final TextEditingController _haToken;
 
@@ -35,6 +36,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     _phrase = TextEditingController(text: prefs.wakePhrase);
     _city = TextEditingController(text: prefs.weatherCity);
     _albumPath = TextEditingController(text: prefs.baiduAlbumPath);
+    _baiduToken = TextEditingController(text: prefs.baiduAccessToken);
     _haUrl = TextEditingController(text: prefs.haUrl);
     _haToken = TextEditingController(text: prefs.haToken);
   }
@@ -45,6 +47,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     _phrase.dispose();
     _city.dispose();
     _albumPath.dispose();
+    _baiduToken.dispose();
     _haUrl.dispose();
     _haToken.dispose();
     super.dispose();
@@ -56,6 +59,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
     assistant.prefs.weatherCity =
         _city.text.trim().isEmpty ? '北京' : _city.text.trim();
     assistant.prefs.baiduAlbumPath = _albumPath.text.trim();
+    assistant.prefs.baiduAccessToken = _baiduToken.text.trim();
     assistant.prefs.haUrl = _haUrl.text.trim();
     assistant.prefs.haToken = _haToken.text.trim();
     await assistant.savePrefs();
@@ -85,10 +89,14 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen>
             phrase: _phrase,
             city: _city,
             albumPath: _albumPath,
+            baiduToken: _baiduToken,
             onSave: _persist,
             onChanged: () => setState(() {}),
           ),
-          _ModelsTab(assistant: assistant, onChanged: () => setState(() {})),
+          _ModelsTab(
+            assistant: assistant,
+            onChanged: () => setState(() {}),
+          ),
           _XiaozhiTab(assistant: assistant, onChanged: () => setState(() {})),
           IotControlPanel(
             assistant: assistant,
@@ -109,6 +117,7 @@ class _GeneralTab extends StatelessWidget {
     required this.phrase,
     required this.city,
     required this.albumPath,
+    required this.baiduToken,
     required this.onSave,
     required this.onChanged,
   });
@@ -117,6 +126,7 @@ class _GeneralTab extends StatelessWidget {
   final TextEditingController phrase;
   final TextEditingController city;
   final TextEditingController albumPath;
+  final TextEditingController baiduToken;
   final Future<void> Function() onSave;
   final VoidCallback onChanged;
 
@@ -164,7 +174,18 @@ class _GeneralTab extends StatelessWidget {
           decoration: const InputDecoration(
             labelText: '网盘路径',
             hintText: '/照片/全家福',
-            helperText: '圆形相册使用这个文件夹（全部文件 / 照片 / 全家福）。',
+            helperText: '圆形相册轮播这个文件夹。未填写令牌时仍用自带全家福。',
+          ),
+          onSubmitted: (_) => onSave(),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('assistant-baidu-token'),
+          controller: baiduToken,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: '网盘令牌',
+            helperText: '有令牌才读取上面的文件夹。首页不显示登录说明。',
           ),
           onSubmitted: (_) => onSave(),
         ),
@@ -303,8 +324,115 @@ Future<void> _addEvent(
   onChanged();
 }
 
+class DoubaoSettingsPage extends StatefulWidget {
+  const DoubaoSettingsPage({super.key, required this.assistant});
+
+  final AssistantState assistant;
+
+  @override
+  State<DoubaoSettingsPage> createState() => _DoubaoSettingsPageState();
+}
+
+class _DoubaoSettingsPageState extends State<DoubaoSettingsPage> {
+  late final TextEditingController _key;
+  late final TextEditingController _endpoint;
+  late final TextEditingController _speech;
+
+  @override
+  void initState() {
+    super.initState();
+    final prefs = widget.assistant.prefs;
+    _key = TextEditingController(text: prefs.doubaoApiKey);
+    _endpoint = TextEditingController(text: prefs.doubaoEndpoint);
+    _speech = TextEditingController(text: prefs.doubaoSpeechKey);
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _endpoint.dispose();
+    _speech.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final prefs = widget.assistant.prefs;
+    prefs.doubaoApiKey = _key.text.trim();
+    prefs.doubaoEndpoint = _endpoint.text.trim();
+    prefs.doubaoSpeechKey = _speech.text.trim();
+    await widget.assistant.savePrefs();
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('豆包')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        children: [
+          const Text(
+            '语音提问走火山方舟。在电脑上复制 API Key、接入点 ID，以及语音合成 Key。两把 Key 不一样，只存在这台平板上。',
+            style: TextStyle(fontSize: 16, height: 1.35, color: ClockColors.secondary),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('doubao-api-key'),
+            controller: _key,
+            obscureText: true,
+            style: const TextStyle(fontSize: 20),
+            decoration: const InputDecoration(
+              labelText: 'API Key',
+              helperText: '只用于火山方舟对话，不会拿去合成语音。',
+              helperMaxLines: 2,
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('doubao-endpoint'),
+            controller: _endpoint,
+            style: const TextStyle(fontSize: 20),
+            decoration: const InputDecoration(
+              labelText: '接入点/模型',
+              hintText: 'ep- 开头的接入点 ID',
+              helperText: '火山方舟推理接入点。不用打开浏览器。',
+              helperMaxLines: 2,
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('doubao-speech-key'),
+            controller: _speech,
+            obscureText: true,
+            style: const TextStyle(fontSize: 20),
+            decoration: const InputDecoration(
+              labelText: '语音合成 Key',
+              helperText: '豆包语音的 Key。留空就用系统语音；没有中文语音就响一声。',
+              helperMaxLines: 2,
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: _save,
+              child: const Text('保存豆包'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ModelsTab extends StatelessWidget {
-  const _ModelsTab({required this.assistant, required this.onChanged});
+  const _ModelsTab({
+    required this.assistant,
+    required this.onChanged,
+  });
 
   final AssistantState assistant;
   final VoidCallback onChanged;
@@ -315,12 +443,29 @@ class _ModelsTab extends StatelessWidget {
       BackendKind.dify,
       BackendKind.minimax,
       BackendKind.chatgpt,
-      BackendKind.doubao,
       BackendKind.gemini,
     ];
+    final ready = assistant.prefs.doubaoReady;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
+        Card(
+          color: ClockColors.surface,
+          child: ListTile(
+            key: const ValueKey('doubao-settings-row'),
+            title: const Text('豆包', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+            subtitle: Text(ready ? '已填写 API Key 和接入点' : '点按填写 API Key 和接入点'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => DoubaoSettingsPage(assistant: assistant),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
         for (final kind in kinds) ...[
           _KindCard(
             title: kind.label,
@@ -422,8 +567,8 @@ class _XiaozhiTab extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          '小智 WebSocket 是可选后端，不是本机唤醒引擎。不配也能用「通用」唤醒词 + 「AI模型」。文字走 listen/detect，不在启动路径上播放 Opus。',
-          style: TextStyle(color: ClockColors.secondary),
+          '小智 WebSocket 是可选后端，不是默认，也不是本机唤醒引擎。填了豆包之后，语音提问走豆包。这里不配也能用。文字走 listen/detect，不在启动路径上播放 Opus。',
+          style: TextStyle(fontSize: 16, height: 1.35, color: ClockColors.secondary),
         ),
         const SizedBox(height: 12),
         Align(
