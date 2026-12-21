@@ -81,6 +81,10 @@ class AssistantState extends ChangeNotifier {
   /// After a reply, wait this long with no new speech, then end and resume wake.
   Duration listenIdle = const Duration(seconds: 8);
 
+  /// True from the moment a reply or TTS starts until it has finished.
+  /// Partials in that window must not arm [listenIdle].
+  bool _replyBusy = false;
+
   /// Bumped whenever listening is stopped. A late [onRecordingStarted] from
   /// the previous session must not mark [wakeReady].
   int _micGeneration = 0;
@@ -198,11 +202,13 @@ class AssistantState extends ChangeNotifier {
     };
   }
 
-  /// Partials reset the idle timer. Only a finished phrase can end the talk.
+  /// Partials before the utterance is submitted reset the idle timer.
+  /// Partials during a reply or TTS must not start it.
   void noteSpeech(String text, {required bool isFinal}) {
     if (!conversationOpen) return;
     if (text.trim().isEmpty) return;
     if (!isFinal) {
+      if (_replyBusy || phase != TalkPhase.listening) return;
       _armListenTimeout();
       return;
     }
@@ -311,7 +317,12 @@ class AssistantState extends ChangeNotifier {
     mood = FaceMood.listening;
     statusLine = '在听…说完即可，不用按着';
     notifyListeners();
-    await _speakAndResume('我在', ack: true);
+    _replyBusy = true;
+    try {
+      await _speakAndResume('我在', ack: true);
+    } finally {
+      _replyBusy = false;
+    }
     _armListenTimeout();
   }
 
@@ -428,6 +439,7 @@ class AssistantState extends ChangeNotifier {
     phase = TalkPhase.thinking;
     mood = FaceMood.thinking;
     statusLine = '在想…';
+    _replyBusy = true;
     notifyListeners();
 
     final current = await ensureSession();
@@ -440,6 +452,7 @@ class AssistantState extends ChangeNotifier {
     await sessions.touch(current);
     notifyListeners();
 
+    var followUp = false;
     try {
       final reply = await _route(text, current);
       current.turns.add(
@@ -460,28 +473,29 @@ class AssistantState extends ChangeNotifier {
         phase = TalkPhase.listening;
         mood = FaceMood.listening;
         statusLine = '在听…继续说即可';
-        notifyListeners();
-        _armListenTimeout();
-        return;
+        followUp = true;
+      } else {
+        phase = TalkPhase.idle;
+        mood = FaceMood.calm;
+        statusLine = '正在打开麦克风';
       }
-      phase = TalkPhase.idle;
-      mood = FaceMood.calm;
-      statusLine = '正在打开麦克风';
     } catch (error) {
       lastError = error.toString();
       phase = TalkPhase.idle;
       mood = FaceMood.sad;
       statusLine = '没能回复，请检查模型配置';
+    } finally {
+      _replyBusy = false;
     }
     notifyListeners();
-    if (conversationOpen) {
-      phase = TalkPhase.listening;
-      mood = FaceMood.listening;
-      await voice.startConversation();
-      _armListenTimeout();
-    } else {
+    if (!conversationOpen) {
       await _maybeStartWake();
+      return;
     }
+    phase = TalkPhase.listening;
+    mood = FaceMood.listening;
+    if (!followUp) await voice.startConversation();
+    _armListenTimeout();
   }
 
   Future<String> _route(String text, ChatSession current) async {

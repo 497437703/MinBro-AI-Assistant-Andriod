@@ -278,6 +278,7 @@ void main() {
     final voice = _FakeVoice();
     final state = AssistantState.memory(voice: voice);
     state.conversationOpen = true;
+    state.phase = TalkPhase.listening;
     state.listenIdle = const Duration(milliseconds: 40);
     state.noteSpeech('现在', isFinal: false);
     await Future<void>.delayed(const Duration(milliseconds: 25));
@@ -292,6 +293,36 @@ void main() {
     await state.submitUserText('小智');
     expect(state.conversationOpen, isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 70));
+    expect(state.conversationOpen, isFalse);
+  });
+
+  test('partials during a reply do not end the conversation', () async {
+    final voice = _GatedVoice();
+    final state = AssistantState.memory(voice: voice);
+    state.listenIdle = const Duration(milliseconds: 30);
+    final wake = state.onWake();
+    await Future<void>.delayed(Duration.zero);
+    state.noteSpeech('嗯', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(state.conversationOpen, isTrue);
+    voice.release();
+    await wake;
+    expect(state.conversationOpen, isTrue);
+
+    voice.rearm();
+    final reply = state.submitUserText('现在几点');
+    await Future<void>.delayed(Duration.zero);
+    state.noteSpeech('现在', isFinal: false);
+    state.noteSpeech('几点', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(state.conversationOpen, isTrue);
+    voice.release();
+    await reply;
+    expect(state.conversationOpen, isTrue);
+    state.noteSpeech('再问', isFinal: false);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(state.conversationOpen, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
     expect(state.conversationOpen, isFalse);
   });
 
@@ -395,6 +426,23 @@ class _FakeVoice extends VoiceBridge {
   @override
   Future<void> stop() async {
     stopped = true;
+  }
+}
+
+class _GatedVoice extends _FakeVoice {
+  Completer<void> _gate = Completer<void>();
+
+  void release() {
+    if (!_gate.isCompleted) _gate.complete();
+  }
+
+  void rearm() {
+    if (_gate.isCompleted) _gate = Completer<void>();
+  }
+
+  @override
+  Future<void> speak(String text, {int timeoutMs = 4000}) async {
+    await _gate.future;
   }
 }
 
